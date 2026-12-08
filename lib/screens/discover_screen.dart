@@ -13,6 +13,7 @@ import '../theme.dart';
 import '../widgets/closet_widgets.dart';
 import 'account_screens.dart';
 import 'closet_screens.dart';
+import 'messaging_screens.dart';
 
 class DiscoverScreen extends StatefulWidget {
   const DiscoverScreen({super.key});
@@ -23,6 +24,7 @@ class DiscoverScreen extends StatefulWidget {
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
   String _category = 'All';
+  String _gender = 'All';
   final _repository = ClosetXRepository();
   String? _savedOwnerKey;
   RealtimeChannel? _designChangesChannel;
@@ -122,10 +124,20 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final isLoadingDatabase = store.isLoadingCatalog;
     final databaseError = store.catalogError;
     final allGarments = store.garments;
-    final categories = allGarments.map((item) => item.category).toSet().toList()
-      ..sort();
+    const categories = [
+      'T-Shirts',
+      'Crop Tops',
+      'Blouses',
+      'Dresses',
+      'Skirts',
+      'Hoodies',
+    ];
     final garments = allGarments.where((garment) {
-      return _category == 'All' || garment.category == _category;
+      final categoryMatches =
+          _category == 'All' || garment.category == _category;
+      final genderMatches =
+          _gender == 'All' || garment.genderTarget == _gender.toLowerCase();
+      return categoryMatches && genderMatches;
     }).toList();
     final newestOrder = {
       for (final entry in allGarments.asMap().entries)
@@ -161,6 +173,16 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   ),
                   icon: const Icon(Icons.search_rounded),
                 ),
+                if (SessionScope.of(context).isSignedIn)
+                  IconButton(
+                    tooltip: 'Inbox / Messages',
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const InboxScreen(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.forum_outlined),
+                  ),
                 if (SessionScope.of(context).profile?.isDesigner == true)
                   const DesignerNotificationsButton(),
                 CartCountButton(
@@ -219,6 +241,23 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   builder: (_) => const ImpactScreen(showAppBar: true),
                 ),
               ),
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 'All', label: Text('All')),
+                ButtonSegment(value: 'Women', label: Text('Women')),
+                ButtonSegment(value: 'Men', label: Text('Men')),
+                ButtonSegment(value: 'Unisex', label: Text('Unisex')),
+              ],
+              selected: {_gender},
+              onSelectionChanged: (selection) =>
+                  setState(() => _gender = selection.first),
             ),
           ),
         ),
@@ -1049,10 +1088,36 @@ class SavedScreen extends StatelessWidget {
   }
 }
 
-class _LocalEditCard extends StatelessWidget {
+class _LocalEditCard extends StatefulWidget {
   const _LocalEditCard({required this.onTap});
 
   final VoidCallback onTap;
+
+  @override
+  State<_LocalEditCard> createState() => _LocalEditCardState();
+}
+
+class _LocalEditCardState extends State<_LocalEditCard> {
+  final _pageController = PageController();
+  int _page = 0;
+
+  static const _stories = [
+    (
+      'MADE HERE. WORN EVERYWHERE.',
+      'Meet the makers\nbehind the pieces.',
+      'https://images.unsplash.com/photo-1525507119028-ed4c629a60a3?w=1200&auto=format&fit=crop&q=85',
+    ),
+    (
+      'LOCAL WOMEN. DISTINCT POINTS OF VIEW.',
+      'Pieces made to\nfeel like you.',
+      'https://images.unsplash.com/photo-1483985988355-763728e1935b?w=1200&auto=format&fit=crop&q=85',
+    ),
+    (
+      'SLOW MADE. MADE TO LAST.',
+      'Discover the craft\nbehind made-to-order.',
+      'https://images.unsplash.com/photo-1452860606245-08befc0ff44b?w=1200&auto=format&fit=crop&q=85',
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -1063,10 +1128,14 @@ class _LocalEditCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            const FashionImage(
-              imageUrl:
-                  'https://images.unsplash.com/photo-1525507119028-ed4c629a60a3?w=1200&auto=format&fit=crop&q=85',
-              background: Color(0xFFD8CDC1),
+            PageView.builder(
+              controller: _pageController,
+              itemCount: _stories.length,
+              onPageChanged: (page) => setState(() => _page = page),
+              itemBuilder: (context, index) => FashionImage(
+                imageUrl: _stories[index].$3,
+                background: const Color(0xFFD8CDC1),
+              ),
             ),
             DecoratedBox(
               decoration: BoxDecoration(
@@ -1080,54 +1149,76 @@ class _LocalEditCard extends StatelessWidget {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  const Text(
-                    'MADE HERE. WORN EVERYWHERE.',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.1,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Meet the makers\nbehind the pieces.',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      height: 1.12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  InkWell(
-                    onTap: onTap,
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Our local edit',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        SizedBox(width: 4),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          size: 14,
+            Positioned.fill(
+              child: InkWell(
+                onTap: widget.onTap,
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Text(
+                        _stories[_page].$1,
+                        style: const TextStyle(
                           color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.1,
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _stories[_page].$2,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          height: 1.12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Our local edit',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          SizedBox(width: 4),
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 14,
+                            color: Colors.white,
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 18,
+              bottom: 18,
+              child: Row(
+                children: [
+                  for (var index = 0; index < _stories.length; index++)
+                    Container(
+                      width: 7,
+                      height: 7,
+                      margin: const EdgeInsets.only(left: 5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: index == _page
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.55),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1135,5 +1226,11 @@ class _LocalEditCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
   }
 }

@@ -38,6 +38,13 @@ class NewDesign {
     required this.back,
     this.frontPrintAdjustment = const PrintFitAdjustment(),
     this.backPrintAdjustment = const PrintFitAdjustment(),
+    this.genderTarget = 'unisex',
+    this.garmentTemplate = 'tshirt',
+    this.patternMode = 'chest_graphic',
+    this.fitCut = 'Regular',
+    this.impactTag = 'Local small-batch piece',
+    this.isMadeToOrder = false,
+    this.sizeChart = const {},
   });
 
   final String title;
@@ -52,6 +59,13 @@ class NewDesign {
   final DesignImage back;
   final PrintFitAdjustment frontPrintAdjustment;
   final PrintFitAdjustment backPrintAdjustment;
+  final String genderTarget;
+  final String garmentTemplate;
+  final String patternMode;
+  final String fitCut;
+  final String impactTag;
+  final bool isMadeToOrder;
+  final Map<String, GarmentSizeSpec> sizeChart;
 }
 
 class ClosetXRepository {
@@ -61,8 +75,12 @@ class ClosetXRepository {
       'front_image_path, back_image_path, is_published, review_status, '
       'rejection_reason, front_print_scale, front_print_offset_x, '
       'front_print_offset_y, back_print_scale, back_print_offset_x, '
-      'back_print_offset_y, brands(name, logo_url)';
-  static const _brandColumns = 'id, name, bio, location, logo_url, logo_path';
+      'back_print_offset_y, gender_target, garment_template, pattern_mode, '
+      'fit_cut, impact_tag, is_made_to_order, size_chart, '
+      'brands(name, logo_url, instagram_url, facebook_url, external_shop_url)';
+  static const _brandColumns =
+      'id, name, bio, location, logo_url, logo_path, instagram_url, '
+      'facebook_url, external_shop_url';
 
   SupabaseClient get _client {
     final client = supabaseClient;
@@ -216,6 +234,17 @@ class ClosetXRepository {
     final brandLogoUrl = brand is Map
         ? _optionalString(brand['logo_url'])
         : null;
+    final sizeChartRaw = row['size_chart'];
+    final sizeChart = <String, GarmentSizeSpec>{};
+    if (sizeChartRaw is Map) {
+      for (final entry in sizeChartRaw.entries) {
+        if (entry.value is Map) {
+          sizeChart[entry.key.toString()] = GarmentSizeSpec.fromJson(
+            Map<String, dynamic>.from(entry.value as Map),
+          );
+        }
+      }
+    }
     final frontImageUrl = _requiredString(row, 'front_image_url');
     final shirtColorHex = _optionalString(row['shirt_color']);
 
@@ -241,13 +270,27 @@ class ClosetXRepository {
       ),
       color: _colorFromHex(shirtColorHex ?? '#F2F2F2'),
       shirtColorHex: shirtColorHex,
-      impact: 'Ready for 3D try-on',
+      impact: _optionalString(row['impact_tag']) ?? 'Ready for 3D try-on',
       description:
           _optionalString(row['description']) ??
           'A design from the ClosetX community.',
       saveCount: saveCount,
       ratingAverage: ratingAverage,
       designerId: _optionalString(row['designer_id']),
+      genderTarget: _optionalString(row['gender_target']) ?? 'unisex',
+      garmentTemplate: _optionalString(row['garment_template']) ?? 'tshirt',
+      patternMode: _optionalString(row['pattern_mode']) ?? 'chest_graphic',
+      fitCut: _optionalString(row['fit_cut']) ?? 'Regular',
+      impactTag: _optionalString(row['impact_tag']),
+      isMadeToOrder: row['is_made_to_order'] == true,
+      sizeChart: sizeChart,
+      instagramUrl: brand is Map
+          ? _optionalString(brand['instagram_url'])
+          : null,
+      facebookUrl: brand is Map ? _optionalString(brand['facebook_url']) : null,
+      externalShopUrl: brand is Map
+          ? _optionalString(brand['external_shop_url'])
+          : null,
     );
   }
 
@@ -260,7 +303,7 @@ class ClosetXRepository {
         .from('profiles')
         .select(
           'id, email, full_name, role, designer_status, '
-          'designer_rejection_reason',
+          'designer_rejection_reason, fit_profile',
         )
         .eq('id', userId)
         .maybeSingle();
@@ -334,31 +377,44 @@ class ClosetXRepository {
     required String bio,
     required String location,
     DesignImage? logo,
+    String? instagramUrl,
+    String? facebookUrl,
+    String? externalShopUrl,
   }) async {
     final storage = _client.storage.from(designImagesBucket);
     final values = <String, Object?>{
       'name': name,
       'bio': bio,
       'location': location,
+      'instagram_url': instagramUrl?.trim() ?? existing?.instagramUrl ?? '',
+      'facebook_url': facebookUrl?.trim() ?? existing?.facebookUrl ?? '',
+      'external_shop_url':
+          externalShopUrl?.trim() ?? existing?.externalShopUrl ?? '',
     };
     String? logoPath;
-    if (logo != null) {
-      final stamp = DateTime.now().microsecondsSinceEpoch;
-      logoPath = '$userId/brand-logo-$stamp.${logo.extension}';
-      await storage.uploadBinary(
-        logoPath,
-        logo.bytes,
-        fileOptions: FileOptions(contentType: logo.mimeType),
-      );
-      values['logo_url'] = storage.getPublicUrl(logoPath);
-      values['logo_path'] = logoPath;
-    }
-
     try {
       final query = existing == null
           ? _client.from('brands').insert({...values, 'owner_id': userId})
           : _client.from('brands').update(values).eq('id', existing.id);
-      final row = await query.select(_brandColumns).single();
+      var row = await query.select(_brandColumns).single();
+      if (logo != null) {
+        final stamp = DateTime.now().microsecondsSinceEpoch;
+        logoPath = '$userId/${row['id']}/brand/logo-$stamp.${logo.extension}';
+        await storage.uploadBinary(
+          logoPath,
+          logo.bytes,
+          fileOptions: FileOptions(contentType: logo.mimeType),
+        );
+        row = await _client
+            .from('brands')
+            .update({
+              'logo_url': storage.getPublicUrl(logoPath),
+              'logo_path': logoPath,
+            })
+            .eq('id', row['id'])
+            .select(_brandColumns)
+            .single();
+      }
       final oldLogoPath = existing?.logoPath;
       if (logoPath != null && oldLogoPath != null && oldLogoPath != logoPath) {
         await storage.remove([oldLogoPath]).catchError((_) => <FileObject>[]);
@@ -383,10 +439,10 @@ class ClosetXRepository {
   }) async {
     final storage = _client.storage.from(designImagesBucket);
     final stamp = DateTime.now().microsecondsSinceEpoch;
-    final thumbnailPath =
-        '$userId/$stamp-thumbnail.${design.thumbnail.extension}';
-    final frontPath = '$userId/$stamp-front.${design.front.extension}';
-    final backPath = '$userId/$stamp-back.${design.back.extension}';
+    final designPath = '$userId/${brand.id}/designs/$stamp';
+    final thumbnailPath = '$designPath/thumbnail.${design.thumbnail.extension}';
+    final frontPath = '$designPath/front.${design.front.extension}';
+    final backPath = '$designPath/back.${design.back.extension}';
     final uploaded = <String>[];
 
     try {
@@ -423,6 +479,16 @@ class ClosetXRepository {
         'back_print_scale': design.backPrintAdjustment.scale,
         'back_print_offset_x': design.backPrintAdjustment.offsetX,
         'back_print_offset_y': design.backPrintAdjustment.offsetY,
+        'gender_target': design.genderTarget,
+        'garment_template': design.garmentTemplate,
+        'pattern_mode': design.patternMode,
+        'fit_cut': design.fitCut,
+        'impact_tag': design.impactTag,
+        'is_made_to_order': design.isMadeToOrder,
+        'size_chart': {
+          for (final entry in design.sizeChart.entries)
+            entry.key: entry.value.toJson(),
+        },
       });
     } catch (_) {
       if (uploaded.isNotEmpty) {
@@ -516,6 +582,158 @@ class ClosetXRepository {
     });
   }
 
+  Future<String> createOrGetConversation({
+    required String shopperId,
+    required String designerId,
+    required Garment garment,
+  }) async {
+    final designId = _databaseDesignId(garment.id);
+    final existing = await _client
+        .from('conversations')
+        .select('id')
+        .eq('shopper_id', shopperId)
+        .eq('designer_id', designerId)
+        .eq('design_id', designId)
+        .maybeSingle();
+    if (existing != null) return existing['id'] as String;
+
+    final row = await _client
+        .from('conversations')
+        .insert({
+          'shopper_id': shopperId,
+          'designer_id': designerId,
+          'design_id': designId,
+        })
+        .select('id')
+        .single();
+    return row['id'] as String;
+  }
+
+  Stream<List<Conversation>> watchShopperConversations(String shopperId) =>
+      _client
+          .from('conversations')
+          .stream(primaryKey: ['id'])
+          .eq('shopper_id', shopperId)
+          .order('updated_at', ascending: false)
+          .map(
+            (rows) => rows.map(Conversation.fromRow).toList(growable: false),
+          );
+
+  Stream<List<Conversation>> watchDesignerConversations(String designerId) =>
+      _client
+          .from('conversations')
+          .stream(primaryKey: ['id'])
+          .eq('designer_id', designerId)
+          .order('updated_at', ascending: false)
+          .map(
+            (rows) => rows.map(Conversation.fromRow).toList(growable: false),
+          );
+
+  Stream<List<ChatMessage>> watchMessages(String conversationId) => _client
+      .from('messages')
+      .stream(primaryKey: ['id'])
+      .eq('conversation_id', conversationId)
+      .order('created_at')
+      .map((rows) => rows.map(ChatMessage.fromRow).toList(growable: false));
+
+  Future<void> sendMessage({
+    required String conversationId,
+    required String senderId,
+    required String message,
+    String? selectedSize,
+  }) async {
+    final text = message.trim();
+    if (text.isEmpty) throw ArgumentError.value(message, 'message');
+    await _client.from('messages').insert({
+      'conversation_id': conversationId,
+      'sender_id': senderId,
+      'message_text': text,
+      'selected_size': selectedSize,
+    });
+  }
+
+  Future<List<GuestInquiry>> loadGuestInquiries(String designerId) async {
+    final rows = await _client
+        .from('guest_inquiries')
+        .select(
+          'id, design_id, designer_id, guest_name, contact_info, '
+          'selected_size, message, is_resolved, created_at',
+        )
+        .eq('designer_id', designerId)
+        .order('created_at', ascending: false);
+    return rows.map(GuestInquiry.fromRow).toList(growable: false);
+  }
+
+  Future<List<DesignQuestion>> loadDesignerQuestions(String designerId) async {
+    final rows = await _client
+        .from('design_questions')
+        .select(
+          'id, design_id, asker_name, question_text, designer_reply, replied_at, '
+          'created_at, designs!inner(designer_id)',
+        )
+        .eq('designs.designer_id', designerId)
+        .order('created_at', ascending: false);
+    return rows.map(DesignQuestion.fromRow).toList(growable: false);
+  }
+
+  Future<void> submitGuestInquiry({
+    required String designId,
+    required String designerId,
+    required String name,
+    required String contact,
+    required String message,
+    String? selectedSize,
+  }) async {
+    await _client.from('guest_inquiries').insert({
+      'design_id': _databaseDesignId(designId),
+      'designer_id': designerId,
+      'guest_name': name.trim(),
+      'contact_info': contact.trim(),
+      'selected_size': selectedSize,
+      'message': message.trim(),
+    });
+  }
+
+  Future<void> resolveGuestInquiry(String inquiryId) async {
+    await _client
+        .from('guest_inquiries')
+        .update({'is_resolved': true})
+        .eq('id', inquiryId);
+  }
+
+  Stream<List<DesignQuestion>> watchDesignQuestions(String designId) => _client
+      .from('design_questions')
+      .stream(primaryKey: ['id'])
+      .eq('design_id', _databaseDesignId(designId))
+      .order('created_at', ascending: false)
+      .map((rows) => rows.map(DesignQuestion.fromRow).toList(growable: false));
+
+  Future<void> submitDesignQuestion({
+    required String designId,
+    required String authorName,
+    required String question,
+  }) async {
+    await _client.from('design_questions').insert({
+      'design_id': _databaseDesignId(designId),
+      'user_id': _client.auth.currentUser?.id,
+      'asker_name': authorName.trim(),
+      'question_text': question.trim(),
+    });
+  }
+
+  Future<void> answerDesignQuestion({
+    required String questionId,
+    required String answer,
+  }) async {
+    await _client
+        .from('design_questions')
+        .update({
+          'designer_reply': answer.trim(),
+          'replied_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', questionId);
+  }
+
   Future<void> deleteDesign(DesignerDesign design) async {
     await _client.from('designs').delete().eq('id', design.id);
     await _client.storage
@@ -542,6 +760,9 @@ class ClosetXRepository {
 
   double _doubleValue(Object? value, {required double fallback}) =>
       value is num ? value.toDouble() : fallback;
+
+  String _databaseDesignId(String id) =>
+      id.startsWith('supabase:') ? id.substring('supabase:'.length) : id;
 }
 
 Color _colorFromHex(String hex) {

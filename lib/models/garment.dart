@@ -12,6 +12,39 @@ class PrintFitAdjustment {
   final double offsetY;
 }
 
+class GarmentSizeSpec {
+  const GarmentSizeSpec({
+    this.chest,
+    this.waist,
+    this.hips,
+    this.length,
+    this.sleeve,
+  });
+
+  factory GarmentSizeSpec.fromJson(Map<String, dynamic> json) =>
+      GarmentSizeSpec(
+        chest: _sizeNumber(json['chest']),
+        waist: _sizeNumber(json['waist']),
+        hips: _sizeNumber(json['hips']),
+        length: _sizeNumber(json['length']),
+        sleeve: _sizeNumber(json['sleeve']),
+      );
+
+  final double? chest;
+  final double? waist;
+  final double? hips;
+  final double? length;
+  final double? sleeve;
+
+  Map<String, double?> toJson() => {
+    'chest': chest,
+    'waist': waist,
+    'hips': hips,
+    'length': length,
+    'sleeve': sleeve,
+  };
+}
+
 class Garment {
   const Garment({
     required this.id,
@@ -29,6 +62,16 @@ class Garment {
     this.shirtColorHex,
     this.designerLogoUrl,
     this.designerId,
+    this.genderTarget = 'unisex',
+    this.garmentTemplate = 'tshirt',
+    this.patternMode = 'chest_graphic',
+    this.fitCut = 'Regular',
+    this.impactTag,
+    this.isMadeToOrder = false,
+    this.sizeChart = const {},
+    this.instagramUrl,
+    this.facebookUrl,
+    this.externalShopUrl,
     this.frontImageUrl,
     this.frontPrintAdjustment = const PrintFitAdjustment(),
     this.backPrintAdjustment = const PrintFitAdjustment(),
@@ -57,6 +100,16 @@ class Garment {
 
   /// Supabase profile ID of the designer who uploaded this design.
   final String? designerId;
+  final String genderTarget;
+  final String garmentTemplate;
+  final String patternMode;
+  final String fitCut;
+  final String? impactTag;
+  final bool isMadeToOrder;
+  final Map<String, GarmentSizeSpec> sizeChart;
+  final String? instagramUrl;
+  final String? facebookUrl;
+  final String? externalShopUrl;
 
   /// Front artwork printed on the 3D shirt. Falls back to [imageUrl] for
   /// garments without separate artwork.
@@ -66,6 +119,20 @@ class Garment {
   final PrintFitAdjustment backPrintAdjustment;
 
   String get frontArtworkUrl => frontImageUrl ?? imageUrl;
+
+  String get modelFileName => switch (garmentTemplate) {
+    'crop_top' => 'crop_top.glb',
+    'blouse' => 'blouse.glb',
+    'dress' => 'dress.glb',
+    'skirt' => 'skirt.glb',
+    'hoodie' => 'hoodie.glb',
+    _ => 'shirt.glb',
+  };
+
+  bool get hasDesignerLinks =>
+      (instagramUrl?.isNotEmpty ?? false) ||
+      (facebookUrl?.isNotEmpty ?? false) ||
+      (externalShopUrl?.isNotEmpty ?? false);
 
   String get formattedPrice => formatPeso(price);
 }
@@ -89,3 +156,6 @@ class DesignReview {
 String formatPeso(int amount) {
   return '₱${amount.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (match) => '${match[1]},')}';
 }
+
+double? _sizeNumber(Object? value) =>
+    value is num ? value.toDouble() : double.tryParse('$value');

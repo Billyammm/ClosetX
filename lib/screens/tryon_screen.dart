@@ -20,6 +20,7 @@ class TryOnScreen extends StatefulWidget {
 
 class _TryOnScreenState extends State<TryOnScreen> {
   late TryOnMode _mode = widget.initialMode;
+  String _selectedSize = 'M';
 
   @override
   Widget build(BuildContext context) {
@@ -73,11 +74,56 @@ class _TryOnScreenState extends State<TryOnScreen> {
             ),
           ),
           Expanded(
-            child: TryOnView(
-              src: tryOnPageUrlFor(widget.garment, _mode),
-              shirtColorHex: widget.garment.shirtColorHex,
-              frontAdjustment: widget.garment.frontPrintAdjustment,
-              backAdjustment: widget.garment.backPrintAdjustment,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: TryOnView(
+                    src: tryOnPageUrlFor(widget.garment, _mode),
+                    shirtColorHex: widget.garment.shirtColorHex,
+                    frontAdjustment: widget.garment.frontPrintAdjustment,
+                    backAdjustment: widget.garment.backPrintAdjustment,
+                    size: _selectedSize,
+                  ),
+                ),
+                Positioned(
+                  bottom: 20,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Material(
+                      color: Colors.white,
+                      elevation: 5,
+                      borderRadius: BorderRadius.circular(28),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: SegmentedButton<String>(
+                          showSelectedIcon: false,
+                          style: SegmentedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: ink,
+                            selectedForegroundColor: Colors.white,
+                            selectedBackgroundColor: ink,
+                            side: BorderSide.none,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                          ),
+                          segments: const [
+                            ButtonSegment(value: 'S', label: Text('S')),
+                            ButtonSegment(value: 'M', label: Text('M')),
+                            ButtonSegment(value: 'L', label: Text('L')),
+                            ButtonSegment(value: 'XL', label: Text('XL')),
+                          ],
+                          selected: {_selectedSize},
+                          onSelectionChanged: (selection) =>
+                              setState(() => _selectedSize = selection.first),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

@@ -8,7 +8,7 @@ import 'package:closetx/supabase/supabase_config.dart';
 void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
-    await initializeSupabase();
+    if (isSupabaseConfigured) await initializeSupabase();
   });
 
   testWidgets('sign in uses email and password without Google option', (
@@ -59,6 +59,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Find your next\nfavourite.'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Featured designs'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Featured designs'), findsOneWidget);
     if (!isSupabaseConfigured) {
       await tester.scrollUntilVisible(

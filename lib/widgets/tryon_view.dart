@@ -12,6 +12,9 @@ String tryOnDesignMessage({
   String? shirtColorHex,
   required PrintFitAdjustment frontAdjustment,
   required PrintFitAdjustment backAdjustment,
+  String? modelFileName,
+  String? patternMode,
+  String? size,
 }) {
   return '''
 window.postMessage(${jsonEncode({
@@ -19,6 +22,9 @@ window.postMessage(${jsonEncode({
     'front': source.queryParameters['front'],
     'back': source.queryParameters['back'],
     'color': shirtColorHex ?? source.queryParameters['color'],
+    'model': modelFileName ?? source.queryParameters['model'] ?? 'shirt.glb',
+    'patternMode': patternMode ?? source.queryParameters['patternMode'] ?? 'chest_graphic',
+    'size': size ?? source.queryParameters['size'] ?? 'M',
     'frontAdjustment': {'scale': frontAdjustment.scale, 'offsetX': frontAdjustment.offsetX, 'offsetY': frontAdjustment.offsetY},
     'backAdjustment': {'scale': backAdjustment.scale, 'offsetX': backAdjustment.offsetX, 'offsetY': backAdjustment.offsetY},
   })}, window.location.origin);
@@ -33,6 +39,9 @@ String tryOnPageUrl({
   String? shirtColorHex,
   PrintFitAdjustment frontAdjustment = const PrintFitAdjustment(),
   PrintFitAdjustment backAdjustment = const PrintFitAdjustment(),
+  String modelFileName = 'shirt.glb',
+  String patternMode = 'chest_graphic',
+  String size = 'M',
   bool autoRotate = true,
 }) {
   return Uri(
@@ -40,6 +49,9 @@ String tryOnPageUrl({
     queryParameters: {
       'mode': mode == TryOnMode.camera ? 'camera' : '3d',
       'autoRotate': '$autoRotate',
+      'model': modelFileName,
+      'patternMode': patternMode,
+      'size': size,
       'front': ?frontImageUrl,
       'back': ?backImageUrl,
       'color': ?shirtColorHex,
@@ -60,4 +72,6 @@ String tryOnPageUrlFor(Garment garment, TryOnMode mode) => tryOnPageUrl(
   shirtColorHex: garment.shirtColorHex,
   frontAdjustment: garment.frontPrintAdjustment,
   backAdjustment: garment.backPrintAdjustment,
+  modelFileName: garment.modelFileName,
+  patternMode: garment.patternMode,
 );

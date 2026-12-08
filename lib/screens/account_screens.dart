@@ -12,6 +12,8 @@ import '../state/session_store.dart';
 import '../supabase/supabase_config.dart';
 import '../theme.dart';
 import '../utils/artwork_color.dart';
+import '../services/sizing_service.dart';
+import '../widgets/fit_profile_editor.dart';
 import '../widgets/closet_widgets.dart';
 import '../widgets/tryon_view.dart';
 import 'tryon_screen.dart';
@@ -63,6 +65,18 @@ String _friendlyError(Object error) {
   }
   if (error is StorageException) return error.message;
   return error.toString();
+}
+
+String? _validateOptionalUrl(String? value) {
+  final text = value?.trim() ?? '';
+  if (text.isEmpty) return null;
+  final uri = Uri.tryParse(text);
+  if (uri == null ||
+      !['http', 'https'].contains(uri.scheme) ||
+      uri.host.isEmpty) {
+    return 'Enter a complete http or https URL.';
+  }
+  return null;
 }
 
 void _showMessage(BuildContext context, String message) {
@@ -714,6 +728,9 @@ class _BrandEditorScreenState extends State<BrandEditorScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _bioController;
   late final TextEditingController _locationController;
+  late final TextEditingController _instagramController;
+  late final TextEditingController _facebookController;
+  late final TextEditingController _shopController;
   final _picker = ImagePicker();
   DesignImage? _logo;
   bool _isSaving = false;
@@ -728,6 +745,9 @@ class _BrandEditorScreenState extends State<BrandEditorScreen> {
     _nameController = TextEditingController(text: brand?.name);
     _bioController = TextEditingController(text: brand?.bio);
     _locationController = TextEditingController(text: brand?.location);
+    _instagramController = TextEditingController(text: brand?.instagramUrl);
+    _facebookController = TextEditingController(text: brand?.facebookUrl);
+    _shopController = TextEditingController(text: brand?.externalShopUrl);
   }
 
   @override
@@ -735,6 +755,9 @@ class _BrandEditorScreenState extends State<BrandEditorScreen> {
     _nameController.dispose();
     _bioController.dispose();
     _locationController.dispose();
+    _instagramController.dispose();
+    _facebookController.dispose();
+    _shopController.dispose();
     super.dispose();
   }
 
@@ -855,6 +878,27 @@ class _BrandEditorScreenState extends State<BrandEditorScreen> {
                 alignLabelWithHint: true,
               ),
             ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _instagramController,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(labelText: 'Instagram URL'),
+              validator: _validateOptionalUrl,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _facebookController,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(labelText: 'Facebook URL'),
+              validator: _validateOptionalUrl,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _shopController,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(labelText: 'External shop URL'),
+              validator: _validateOptionalUrl,
+            ),
             const SizedBox(height: 22),
             FilledButton(
               onPressed: _isSaving ? null : _save,
@@ -899,6 +943,9 @@ class _BrandEditorScreenState extends State<BrandEditorScreen> {
         bio: _bioController.text.trim(),
         location: _locationController.text.trim(),
         logo: _logo,
+        instagramUrl: _instagramController.text.trim(),
+        facebookUrl: _facebookController.text.trim(),
+        externalShopUrl: _shopController.text.trim(),
       );
       if (!mounted) return;
       await refreshCatalog(context);
@@ -1229,7 +1276,14 @@ String _colorToHex(Color color) =>
 Color _contrastColor(Color color) =>
     color.computeLuminance() > 0.45 ? Colors.black : Colors.white;
 
-const _designCategories = ['T-Shirts', 'Graphic Tees', 'Oversized Tees'];
+const _designCategories = [
+  'T-Shirts',
+  'Crop Tops',
+  'Blouses',
+  'Dresses',
+  'Skirts',
+  'Hoodies',
+];
 
 class UploadDesignScreen extends StatefulWidget {
   const UploadDesignScreen({super.key});
@@ -1246,6 +1300,13 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   final _shirtColorController = TextEditingController(text: '#F2F2F2');
   final _picker = ImagePicker();
   String _category = _designCategories.first;
+  String _genderTarget = 'women';
+  String _garmentTemplate = 'tshirt';
+  String _patternMode = 'chest_graphic';
+  String _fitCut = 'Regular';
+  String _impactTag = 'Local small-batch piece';
+  bool _isMadeToOrder = false;
+  Map<String, GarmentSizeSpec> _sizeChart = const {};
   String _shirtColor = _shirtColors.keys.first;
   DesignImage? _thumbnail;
   DesignImage? _front;
@@ -1727,6 +1788,15 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                     src: tryOnPageUrl(
                       mode: TryOnMode.viewer3d,
                       autoRotate: false,
+                      modelFileName: switch (_garmentTemplate) {
+                        'crop_top' => 'crop_top.glb',
+                        'blouse' => 'blouse.glb',
+                        'dress' => 'dress.glb',
+                        'skirt' => 'skirt.glb',
+                        'hoodie' => 'hoodie.glb',
+                        _ => 'shirt.glb',
+                      },
+                      patternMode: _patternMode,
                       frontImageUrl:
                           _frontPreviewUrl ??
                           (_front == null
@@ -1788,6 +1858,106 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
               ],
               onChanged: (value) =>
                   setState(() => _category = value ?? _category),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              initialValue: _genderTarget,
+              decoration: const InputDecoration(labelText: 'Gender target'),
+              items: const [
+                DropdownMenuItem(value: 'women', child: Text('Women')),
+                DropdownMenuItem(value: 'men', child: Text('Men')),
+                DropdownMenuItem(value: 'unisex', child: Text('Unisex')),
+              ],
+              onChanged: (value) =>
+                  setState(() => _genderTarget = value ?? _genderTarget),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              initialValue: _garmentTemplate,
+              decoration: const InputDecoration(
+                labelText: '3D garment template',
+              ),
+              items: const [
+                DropdownMenuItem(value: 'tshirt', child: Text('T-Shirt')),
+                DropdownMenuItem(value: 'crop_top', child: Text('Crop Top')),
+                DropdownMenuItem(value: 'blouse', child: Text('Blouse')),
+                DropdownMenuItem(value: 'dress', child: Text('Dress')),
+                DropdownMenuItem(value: 'skirt', child: Text('Skirt')),
+                DropdownMenuItem(value: 'hoodie', child: Text('Hoodie')),
+              ],
+              onChanged: (value) =>
+                  setState(() => _garmentTemplate = value ?? _garmentTemplate),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              initialValue: _patternMode,
+              decoration: const InputDecoration(labelText: 'Pattern mode'),
+              items: const [
+                DropdownMenuItem(
+                  value: 'chest_graphic',
+                  child: Text('Chest graphic'),
+                ),
+                DropdownMenuItem(
+                  value: 'all_over_pattern',
+                  child: Text('All-over pattern'),
+                ),
+                DropdownMenuItem(value: 'solid', child: Text('Solid fabric')),
+              ],
+              onChanged: (value) =>
+                  setState(() => _patternMode = value ?? _patternMode),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              initialValue: _fitCut,
+              decoration: const InputDecoration(labelText: 'Fit cut'),
+              items: const [
+                DropdownMenuItem(value: 'Fitted', child: Text('Fitted')),
+                DropdownMenuItem(value: 'Regular', child: Text('Regular')),
+                DropdownMenuItem(value: 'Relaxed', child: Text('Relaxed')),
+                DropdownMenuItem(value: 'Oversized', child: Text('Oversized')),
+              ],
+              onChanged: (value) => setState(() => _fitCut = value ?? _fitCut),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              initialValue: _impactTag,
+              decoration: const InputDecoration(
+                labelText: 'Sustainability / impact tag',
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 'Local small-batch piece',
+                  child: Text('Local small-batch piece'),
+                ),
+                DropdownMenuItem(
+                  value: 'upcycled materials',
+                  child: Text('Upcycled materials'),
+                ),
+                DropdownMenuItem(
+                  value: 'natural materials',
+                  child: Text('Natural materials'),
+                ),
+                DropdownMenuItem(
+                  value: 'community made',
+                  child: Text('Community made'),
+                ),
+              ],
+              onChanged: (value) =>
+                  setState(() => _impactTag = value ?? _impactTag),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Made to order'),
+              subtitle: const Text(
+                'Produced after a shopper makes an inquiry.',
+              ),
+              value: _isMadeToOrder,
+              onChanged: (value) => setState(() => _isMadeToOrder = value),
+            ),
+            const SizedBox(height: 8),
+            _SizeChartBuilder(
+              initialChart: _sizeChart,
+              onChanged: (chart) => _sizeChart = chart,
             ),
             const SizedBox(height: 14),
             TextFormField(
@@ -1860,6 +2030,13 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
           back: back,
           frontPrintAdjustment: _previewFrontAdjustment,
           backPrintAdjustment: _previewBackAdjustment,
+          genderTarget: _genderTarget,
+          garmentTemplate: _garmentTemplate,
+          patternMode: _patternMode,
+          fitCut: _fitCut,
+          impactTag: _impactTag,
+          isMadeToOrder: _isMadeToOrder,
+          sizeChart: _sizeChart,
         ),
       );
       if (mounted) Navigator.of(context).pop(true);
@@ -1869,6 +2046,228 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       if (mounted) setState(() => _isUploading = false);
     }
   }
+}
+
+class _SizeChartBuilder extends StatefulWidget {
+  const _SizeChartBuilder({
+    required this.initialChart,
+    required this.onChanged,
+  });
+
+  final Map<String, GarmentSizeSpec> initialChart;
+  final ValueChanged<Map<String, GarmentSizeSpec>> onChanged;
+
+  @override
+  State<_SizeChartBuilder> createState() => _SizeChartBuilderState();
+}
+
+class _SizeChartBuilderState extends State<_SizeChartBuilder> {
+  static const _sizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+  static const _measurements = [
+    ('Chest', 'chest'),
+    ('Waist', 'waist'),
+    ('Hips', 'hips'),
+    ('Length', 'length'),
+    ('Sleeve', 'sleeve'),
+  ];
+  static const _presets = {
+    'Tops & Tees': {
+      'XS': GarmentSizeSpec(
+        chest: 84,
+        waist: 68,
+        hips: 90,
+        length: 58,
+        sleeve: 16,
+      ),
+      'S': GarmentSizeSpec(
+        chest: 90,
+        waist: 74,
+        hips: 96,
+        length: 60,
+        sleeve: 17,
+      ),
+      'M': GarmentSizeSpec(
+        chest: 96,
+        waist: 80,
+        hips: 102,
+        length: 62,
+        sleeve: 18,
+      ),
+      'L': GarmentSizeSpec(
+        chest: 102,
+        waist: 86,
+        hips: 108,
+        length: 64,
+        sleeve: 19,
+      ),
+      'XL': GarmentSizeSpec(
+        chest: 108,
+        waist: 92,
+        hips: 114,
+        length: 66,
+        sleeve: 20,
+      ),
+      'XXL': GarmentSizeSpec(
+        chest: 114,
+        waist: 98,
+        hips: 120,
+        length: 68,
+        sleeve: 21,
+      ),
+    },
+    'Dresses': {
+      'XS': GarmentSizeSpec(chest: 84, waist: 68, hips: 92, length: 105),
+      'S': GarmentSizeSpec(chest: 90, waist: 74, hips: 98, length: 108),
+      'M': GarmentSizeSpec(chest: 96, waist: 80, hips: 104, length: 111),
+      'L': GarmentSizeSpec(chest: 102, waist: 86, hips: 110, length: 114),
+      'XL': GarmentSizeSpec(chest: 108, waist: 92, hips: 116, length: 117),
+      'XXL': GarmentSizeSpec(chest: 114, waist: 98, hips: 122, length: 120),
+    },
+    'Skirts & Bottoms': {
+      'XS': GarmentSizeSpec(waist: 68, hips: 92, length: 42),
+      'S': GarmentSizeSpec(waist: 74, hips: 98, length: 44),
+      'M': GarmentSizeSpec(waist: 80, hips: 104, length: 46),
+      'L': GarmentSizeSpec(waist: 86, hips: 110, length: 48),
+      'XL': GarmentSizeSpec(waist: 92, hips: 116, length: 50),
+      'XXL': GarmentSizeSpec(waist: 98, hips: 122, length: 52),
+    },
+  };
+
+  late final Map<String, Map<String, TextEditingController>> _controllers;
+  String _selectedSize = 'M';
+  String? _preset;
+
+  @override
+  void initState() {
+    super.initState();
+    _controllers = {
+      for (final size in _sizes)
+        size: {
+          for (final field in _measurements)
+            field.$2: TextEditingController(
+              text: _format(_readSpec(widget.initialChart[size], field.$2)),
+            ),
+        },
+    };
+  }
+
+  @override
+  void dispose() {
+    for (final row in _controllers.values) {
+      for (final controller in row.values) {
+        controller.dispose();
+      }
+    }
+    super.dispose();
+  }
+
+  double? _readSpec(GarmentSizeSpec? spec, String key) => switch (key) {
+    'chest' => spec?.chest,
+    'waist' => spec?.waist,
+    'hips' => spec?.hips,
+    'length' => spec?.length,
+    'sleeve' => spec?.sleeve,
+    _ => null,
+  };
+
+  String _format(double? value) => value == null ? '' : '$value';
+
+  void _applyPreset(String? preset) {
+    if (preset == null) return;
+    final chart = _presets[preset]!;
+    setState(() {
+      _preset = preset;
+      for (final size in _sizes) {
+        final spec = chart[size];
+        for (final field in _measurements) {
+          _controllers[size]![field.$2]!.text = _format(
+            _readSpec(spec, field.$2),
+          );
+        }
+      }
+    });
+    _notifyChart();
+  }
+
+  void _notifyChart() {
+    final chart = <String, GarmentSizeSpec>{};
+    for (final size in _sizes) {
+      final values = {
+        for (final field in _measurements)
+          field.$2: double.tryParse(_controllers[size]![field.$2]!.text.trim()),
+      };
+      final spec = GarmentSizeSpec(
+        chest: values['chest'],
+        waist: values['waist'],
+        hips: values['hips'],
+        length: values['length'],
+        sleeve: values['sleeve'],
+      );
+      if (values.values.any((value) => value != null)) chart[size] = spec;
+    }
+    widget.onChanged(chart);
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: line),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Size chart builder',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Garment measurements in cm. Choose a PH preset or enter your own.',
+          style: TextStyle(color: muted, fontSize: 11),
+        ),
+        DropdownButton<String>(
+          value: _preset,
+          hint: const Text('Load PH Size Preset'),
+          isExpanded: true,
+          items: [
+            for (final preset in _presets.keys)
+              DropdownMenuItem(value: preset, child: Text(preset)),
+          ],
+          onChanged: _applyPreset,
+        ),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final size in _sizes)
+              ChoiceChip(
+                label: Text(size),
+                selected: _selectedSize == size,
+                onSelected: (_) => setState(() => _selectedSize = size),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (final field in _measurements)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: TextField(
+              controller: _controllers[_selectedSize]![field.$2],
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: '${field.$1} · $_selectedSize (cm)',
+                isDense: true,
+              ),
+              onChanged: (_) => _notifyChart(),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class _ArtworkFitSlider extends StatelessWidget {
@@ -2158,4 +2557,110 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
       if (mounted) setState(() => _isSending = false);
     }
   }
+}
+
+class FitProfileScreen extends StatefulWidget {
+  const FitProfileScreen({super.key});
+
+  @override
+  State<FitProfileScreen> createState() => _FitProfileScreenState();
+}
+
+class _FitProfileScreenState extends State<FitProfileScreen> {
+  final _sizingService = SizingService();
+  FitProfile? _profile;
+  String? _userId;
+  Object? _error;
+  bool _loading = true;
+  bool _saving = false;
+  bool _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    _userId = SessionScope.of(context).userId;
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final profile = await _sizingService.loadFitProfile(userId: _userId);
+      if (mounted) setState(() => _profile = profile);
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _edit() async {
+    final profile = await showModalBottomSheet<FitProfile>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => FitProfileEditorSheet(initialProfile: _profile),
+    );
+    if (profile == null) return;
+    setState(() => _saving = true);
+    try {
+      await _sizingService.saveFitProfile(profile, userId: _userId);
+      if (mounted) setState(() => _profile = profile);
+    } catch (error) {
+      if (mounted) _showMessage(context, 'Could not save fit profile: $error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('My Fit Profile')),
+    body: Padding(
+      padding: const EdgeInsets.all(20),
+      child: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(child: Text('Could not load fit profile: $_error'))
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('A better fit, thoughtfully.', style: headingStyle(25)),
+                const SizedBox(height: 8),
+                const Text(
+                  'Your measurements are used to estimate size matches. '
+                  'Signed-in profiles are saved to your account; guest profiles '
+                  'stay on this device.',
+                  style: TextStyle(color: muted, height: 1.5),
+                ),
+                const SizedBox(height: 18),
+                if (_profile == null || !_profile!.hasMeasurements)
+                  const Text(
+                    'No measurements saved yet.',
+                    style: TextStyle(color: muted),
+                  )
+                else
+                  Text(
+                    [
+                      if (_profile!.chestCm != null)
+                        'Chest ${_profile!.chestCm} cm',
+                      if (_profile!.waistCm != null)
+                        'Waist ${_profile!.waistCm} cm',
+                      if (_profile!.hipsCm != null)
+                        'Hips ${_profile!.hipsCm} cm',
+                      if (_profile!.heightCm != null)
+                        'Height ${_profile!.heightCm} cm',
+                    ].join(' · '),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                const SizedBox(height: 18),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _edit,
+                  icon: const Icon(Icons.edit_outlined),
+                  label: Text(_saving ? 'Saving…' : 'Set My Fit Profile'),
+                ),
+              ],
+            ),
+    ),
+  );
 }

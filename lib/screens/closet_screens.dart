@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/account.dart';
 import '../models/garment.dart';
 import '../data/closetx_repository.dart';
+import '../services/sizing_service.dart';
 import '../state/closet_store.dart';
 import '../state/session_store.dart';
 import '../theme.dart';
+import '../widgets/fit_profile_editor.dart';
 import '../widgets/closet_widgets.dart';
 import '../widgets/tryon_view.dart';
 import 'account_screens.dart';
+import 'messaging_screens.dart';
 import 'tryon_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -153,9 +157,198 @@ class ProductDetailScreen extends StatefulWidget {
 
 class _ProductDetailScreenState extends State<ProductDetailScreen> {
   int _quantity = 1;
+  String _selectedSize = 'M';
+  bool _useInches = false;
+  String? _fitProfileUserId;
+  FitProfile? _fitProfile;
+  bool _fitProfileLoaded = false;
   final _repository = ClosetXRepository();
+  final _sizingService = SizingService();
   List<DesignReview> _reviews = const [];
   bool _reviewsLoading = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_fitProfileLoaded) return;
+    _fitProfileLoaded = true;
+    final session = SessionScope.of(context);
+    _fitProfileUserId = session.userId;
+    _loadFitProfile();
+  }
+
+  Future<void> _loadFitProfile() async {
+    try {
+      final profile = await _sizingService.loadFitProfile(
+        userId: _fitProfileUserId,
+      );
+      if (mounted) setState(() => _fitProfile = profile);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load your fit profile: $error')),
+        );
+      }
+    }
+  }
+
+  SizeRecommendation? get _sizeRecommendation => _sizingService.recommendSize(
+    profile: _fitProfile,
+    sizeChart: widget.garment.sizeChart,
+  );
+
+  Future<void> _editFitProfile() async {
+    final profile = await showModalBottomSheet<FitProfile>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => FitProfileEditorSheet(initialProfile: _fitProfile),
+    );
+    if (profile == null) return;
+    try {
+      await _sizingService.saveFitProfile(profile, userId: _fitProfileUserId);
+      if (mounted) setState(() => _fitProfile = profile);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save your fit profile: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _messageDesigner() async {
+    final garment = widget.garment;
+    final designerId = garment.designerId;
+    if (_designId == null || designerId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Designer contact is not available.')),
+      );
+      return;
+    }
+    final session = SessionScope.of(context);
+    if (!session.isSignedIn) {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => _GuestInquirySheet(
+          garment: garment,
+          selectedSize: _selectedSize,
+          repository: _repository,
+        ),
+      );
+      return;
+    }
+    if (!session.isShopper) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Only shopper accounts can start chats.')),
+      );
+      return;
+    }
+    try {
+      final conversationId = await _repository.createOrGetConversation(
+        shopperId: session.userId!,
+        designerId: designerId,
+        garment: garment,
+      );
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatThreadScreen(
+            conversationId: conversationId,
+            garment: garment,
+            selectedSize: _selectedSize,
+            title: 'Message ${garment.designer}',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open a designer chat: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _askPublicQuestion() async {
+    final nameController = TextEditingController();
+    final questionController = TextEditingController();
+    final result = await showDialog<(String, String)>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Ask a public question'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              maxLength: 60,
+              decoration: const InputDecoration(labelText: 'Your name'),
+            ),
+            TextField(
+              controller: questionController,
+              maxLength: 600,
+              minLines: 2,
+              maxLines: 5,
+              decoration: const InputDecoration(labelText: 'Question'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (nameController.text.trim().isEmpty ||
+                  questionController.text.trim().length < 2) {
+                return;
+              }
+              Navigator.pop(dialogContext, (
+                nameController.text.trim(),
+                questionController.text.trim(),
+              ));
+            },
+            child: const Text('Post question'),
+          ),
+        ],
+      ),
+    );
+    nameController.dispose();
+    questionController.dispose();
+    if (result == null || _designId == null) return;
+    try {
+      await _repository.submitDesignQuestion(
+        designId: _designId!,
+        authorName: result.$1,
+        question: result.$2,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not post your question: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openDesignerLink(String? value) async {
+    if (value == null || value.trim().isEmpty) return;
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null || !['https', 'http'].contains(uri.scheme)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This designer link is invalid.')),
+      );
+      return;
+    }
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
+        mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open this designer link.')),
+      );
+    }
+  }
 
   void _openTryOn(Garment garment, TryOnMode mode) {
     Navigator.of(context).push(
@@ -204,7 +397,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       SnackBar(
         content: Row(
           children: [
-            Expanded(child: Text('${widget.garment.name} added to your bag')),
+            Expanded(
+              child: Text('${widget.garment.name} added to your Fitting List'),
+            ),
             TextButton(
               onPressed: () {
                 messenger.hideCurrentSnackBar();
@@ -215,7 +410,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               style: TextButton.styleFrom(
                 foregroundColor: Theme.of(context).colorScheme.onInverseSurface,
               ),
-              child: const Text('VIEW BAG'),
+              child: const Text('VIEW FITTING LIST'),
             ),
           ],
         ),
@@ -429,11 +624,82 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      _DetailBadge(label: _displayLabel(garment.genderTarget)),
+                      _DetailBadge(
+                        label: '${_displayLabel(garment.fitCut)} fit',
+                      ),
+                      if (garment.isMadeToOrder)
+                        const _DetailBadge(label: 'Made to order'),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  _SizeGuideCard(
+                    sizeChart: garment.sizeChart,
+                    selectedSize: _selectedSize,
+                    useInches: _useInches,
+                    recommendation: _sizeRecommendation,
+                    onSizeChanged: (size) =>
+                        setState(() => _selectedSize = size),
+                    onUnitChanged: (useInches) =>
+                        setState(() => _useInches = useInches),
+                    onEditFitProfile: _editFitProfile,
+                  ),
+                  const SizedBox(height: 16),
+                  if (garment.hasDesignerLinks)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (garment.instagramUrl != null)
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _openDesignerLink(garment.instagramUrl),
+                            icon: const Icon(Icons.camera_alt_outlined),
+                            label: const Text('Instagram'),
+                          ),
+                        if (garment.facebookUrl != null)
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _openDesignerLink(garment.facebookUrl),
+                            icon: const Icon(Icons.facebook_rounded),
+                            label: const Text('Facebook'),
+                          ),
+                        if (garment.externalShopUrl != null)
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _openDesignerLink(garment.externalShopUrl),
+                            icon: const Icon(Icons.open_in_new_rounded),
+                            label: const Text('Designer link'),
+                          ),
+                      ],
+                    ),
+                  if (garment.designerId != null) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: _messageDesigner,
+                        icon: const Icon(Icons.chat_bubble_outline_rounded),
+                        label: const Text('Message Designer'),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   _DesignReviews(
                     reviews: _reviews,
                     isLoading: _reviewsLoading,
                     onReview: _designId == null ? null : _openReviewComposer,
+                  ),
+                  const SizedBox(height: 20),
+                  _PublicProductQuestions(
+                    designId: _designId,
+                    repository: _repository,
+                    onAsk: _designId == null ? null : _askPublicQuestion,
                   ),
                   const SizedBox(height: 22),
                   Text(
@@ -479,8 +745,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     width: double.infinity,
                     child: FilledButton.icon(
                       onPressed: _addToBag,
-                      icon: const Icon(Icons.shopping_bag_outlined),
-                      label: const Text('Add to bag'),
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      label: const Text('Add to Fitting List'),
                       style: FilledButton.styleFrom(
                         backgroundColor: ink,
                         foregroundColor: Colors.white,
@@ -527,6 +793,406 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         ],
       ),
     );
+  }
+}
+
+String _displayLabel(String value) => value
+    .split('_')
+    .map(
+      (part) =>
+          part.isEmpty ? part : '${part[0].toUpperCase()}${part.substring(1)}',
+    )
+    .join(' ');
+
+class _DetailBadge extends StatelessWidget {
+  const _DetailBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: sage.withValues(alpha: 0.55),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      label,
+      style: const TextStyle(
+        color: ink,
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+}
+
+class _SizeGuideCard extends StatelessWidget {
+  const _SizeGuideCard({
+    required this.sizeChart,
+    required this.selectedSize,
+    required this.useInches,
+    required this.recommendation,
+    required this.onSizeChanged,
+    required this.onUnitChanged,
+    required this.onEditFitProfile,
+  });
+
+  final Map<String, GarmentSizeSpec> sizeChart;
+  final String selectedSize;
+  final bool useInches;
+  final SizeRecommendation? recommendation;
+  final ValueChanged<String> onSizeChanged;
+  final ValueChanged<bool> onUnitChanged;
+  final VoidCallback onEditFitProfile;
+
+  String _measurement(double? value) {
+    if (value == null) return '—';
+    final converted = useInches ? value / 2.54 : value;
+    return converted.toStringAsFixed(1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final spec = sizeChart[selectedSize];
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: line),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Size guide & fit match',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          if (recommendation != null)
+            _DetailBadge(
+              label:
+                  'Recommended: Size ${recommendation!.size} · '
+                  '${recommendation!.fitMatchPercent}% Fit Match',
+            )
+          else
+            const Text(
+              'Set your fit profile for a personalized size recommendation.',
+              style: TextStyle(color: muted, fontSize: 12),
+            ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 7,
+            children: [
+              for (final size in const ['XS', 'S', 'M', 'L', 'XL', 'XXL'])
+                ChoiceChip(
+                  label: Text(size),
+                  selected: selectedSize == size,
+                  onSelected: (_) => onSizeChanged(size),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: false, label: Text('cm')),
+              ButtonSegment(value: true, label: Text('in')),
+            ],
+            selected: {useInches},
+            onSelectionChanged: (selection) => onUnitChanged(selection.first),
+          ),
+          const SizedBox(height: 10),
+          if (sizeChart.isEmpty)
+            const Text(
+              'The designer has not added garment measurements yet.',
+              style: TextStyle(color: muted, fontSize: 12),
+            )
+          else
+            Wrap(
+              spacing: 14,
+              runSpacing: 8,
+              children: [
+                _SizeMeasurement(
+                  label: 'Chest',
+                  value: _measurement(spec?.chest),
+                ),
+                _SizeMeasurement(
+                  label: 'Waist',
+                  value: _measurement(spec?.waist),
+                ),
+                _SizeMeasurement(
+                  label: 'Hips',
+                  value: _measurement(spec?.hips),
+                ),
+                _SizeMeasurement(
+                  label: 'Length',
+                  value: _measurement(spec?.length),
+                ),
+                _SizeMeasurement(
+                  label: 'Sleeve',
+                  value: _measurement(spec?.sleeve),
+                ),
+              ],
+            ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: onEditFitProfile,
+            icon: const Icon(Icons.straighten_rounded),
+            label: const Text('Set My Fit Profile'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SizeMeasurement extends StatelessWidget {
+  const _SizeMeasurement({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) =>
+      Text('$label $value', style: const TextStyle(color: muted, fontSize: 11));
+}
+
+class _PublicProductQuestions extends StatelessWidget {
+  const _PublicProductQuestions({
+    required this.designId,
+    required this.repository,
+    required this.onAsk,
+  });
+
+  final String? designId;
+  final ClosetXRepository repository;
+  final VoidCallback? onAsk;
+
+  @override
+  Widget build(BuildContext context) {
+    if (designId == null) {
+      return const Text(
+        'Public product Q&A is available for published designs.',
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Product Q&A',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: onAsk,
+              icon: const Icon(Icons.help_outline_rounded, size: 18),
+              label: const Text('Ask'),
+            ),
+          ],
+        ),
+        StreamBuilder<List<DesignQuestion>>(
+          stream: repository.watchDesignQuestions(designId!),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Text(
+                'Questions are unavailable: ${snapshot.error}',
+                style: const TextStyle(color: muted, fontSize: 12),
+              );
+            }
+            if (!snapshot.hasData) {
+              return const LinearProgressIndicator();
+            }
+            if (snapshot.data!.isEmpty) {
+              return const Text(
+                'No questions yet. Ask the designer about this piece.',
+                style: TextStyle(color: muted, fontSize: 12),
+              );
+            }
+            return Column(
+              children: [
+                for (final item in snapshot.data!)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: paper,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Q · ${item.question}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          'Asked by ${item.authorName}',
+                          style: const TextStyle(color: muted, fontSize: 11),
+                        ),
+                        if (item.answer != null) ...[
+                          const SizedBox(height: 8),
+                          Text('A · ${item.answer}'),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _GuestInquirySheet extends StatefulWidget {
+  const _GuestInquirySheet({
+    required this.garment,
+    required this.selectedSize,
+    required this.repository,
+  });
+
+  final Garment garment;
+  final String selectedSize;
+  final ClosetXRepository repository;
+
+  @override
+  State<_GuestInquirySheet> createState() => _GuestInquirySheetState();
+}
+
+class _GuestInquirySheetState extends State<_GuestInquirySheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _contactController = TextEditingController();
+  final _messageController = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _contactController.dispose();
+    _messageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    final designerId = widget.garment.designerId;
+    if (designerId == null) return;
+    setState(() => _sending = true);
+    try {
+      await widget.repository.submitGuestInquiry(
+        designId: widget.garment.id,
+        designerId: designerId,
+        name: _nameController.text,
+        contact: _contactController.text,
+        selectedSize: widget.selectedSize,
+        message: _messageController.text,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your inquiry was sent to the designer.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not send inquiry: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: Form(
+        key: _formKey,
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Text('Ask ${widget.garment.designer}', style: headingStyle(22)),
+            const SizedBox(height: 6),
+            Text(
+              '${widget.garment.name} · Size ${widget.selectedSize}',
+              style: const TextStyle(color: muted),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _nameController,
+              maxLength: 80,
+              decoration: const InputDecoration(labelText: 'Name'),
+              validator: (value) => _validateField(
+                value,
+                minLength: 1,
+                maxLength: 80,
+                label: 'Name',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _contactController,
+              maxLength: 120,
+              decoration: const InputDecoration(
+                labelText: 'Contact email or social handle',
+              ),
+              validator: (value) => _validateField(
+                value,
+                minLength: 3,
+                maxLength: 120,
+                label: 'Contact',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _messageController,
+              minLines: 3,
+              maxLines: 5,
+              maxLength: 1000,
+              decoration: const InputDecoration(labelText: 'Message'),
+              validator: (value) => _validateField(
+                value,
+                minLength: 2,
+                maxLength: 1000,
+                label: 'Message',
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: _sending ? null : _submit,
+              child: Text(_sending ? 'Sending…' : 'Send inquiry'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  String? _validateField(
+    String? value, {
+    required int minLength,
+    required int maxLength,
+    required String label,
+  }) {
+    final text = value?.trim() ?? '';
+    if (text.length < minLength) return '$label is too short.';
+    if (text.length > maxLength) return '$label is too long.';
+    return null;
   }
 }
 
@@ -654,12 +1320,12 @@ class CartScreen extends StatelessWidget {
     final items = store.cartItems;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Shopping bag')),
+      appBar: AppBar(title: const Text('Fitting List')),
       body: items.isEmpty
           ? const EmptyState(
               icon: Icons.shopping_bag_outlined,
-              title: 'Your bag is empty',
-              message: 'Find a piece you love and add it to your bag.',
+              title: 'Your Fitting List is empty',
+              message: 'Save a piece to keep it ready for an inquiry.',
             )
           : Column(
               children: [
@@ -766,28 +1432,10 @@ class CartScreen extends StatelessWidget {
                     ),
                     child: Column(
                       children: [
-                        Row(
-                          children: [
-                            const Text(
-                              'Subtotal',
-                              style: TextStyle(color: muted, fontSize: 14),
-                            ),
-                            const Spacer(),
-                            Text(
-                              formatPeso(store.subtotal),
-                              style: const TextStyle(
-                                color: ink,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 5),
                         const Align(
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            'Delivery and payment are arranged at checkout.',
+                            'These pieces are saved for direct inquiry with their designers.',
                             style: TextStyle(color: muted, fontSize: 11),
                           ),
                         ),
@@ -795,14 +1443,31 @@ class CartScreen extends StatelessWidget {
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton(
-                            onPressed: () => _showCheckoutNotice(context),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ProductDetailScreen(
+                                  garment: items.first.garment,
+                                ),
+                              ),
+                            ),
                             style: FilledButton.styleFrom(
                               backgroundColor: ink,
                               foregroundColor: Colors.white,
                               minimumSize: const Size(0, 50),
                             ),
-                            child: const Text('Continue to checkout'),
+                            child: const Text('Inquire with Designer'),
                           ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            for (final item in [...items]) {
+                              if (!store.isSaved(item.garment)) {
+                                store.toggleSaved(item.garment);
+                              }
+                              store.removeFromCart(item);
+                            }
+                          },
+                          child: const Text('Save for Later'),
                         ),
                       ],
                     ),
@@ -810,16 +1475,6 @@ class CartScreen extends StatelessWidget {
                 ),
               ],
             ),
-    );
-  }
-
-  void _showCheckoutNotice(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Checkout is not connected in this preview. Your bag is still saved for this session.',
-        ),
-      ),
     );
   }
 }
@@ -990,6 +1645,24 @@ class ProfileScreen extends StatelessWidget {
         Text('Your style,\nyour way.', style: headingStyle(31)),
         const SizedBox(height: 25),
         const _AccountCard(),
+        if (!isDesigner)
+          _ProfileOption(
+            icon: Icons.straighten_rounded,
+            title: 'My Fit Profile',
+            subtitle: 'Set body measurements for size recommendations',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const FitProfileScreen()),
+            ),
+          ),
+        if (session.isSignedIn)
+          _ProfileOption(
+            icon: Icons.forum_outlined,
+            title: 'Inbox / Messages',
+            subtitle: 'Continue conversations with local designers',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const InboxScreen()),
+            ),
+          ),
         if (session.profile?.isDesigner == true)
           _DesignerSection(profile: session.profile!),
         const SizedBox(height: 12),
@@ -1028,8 +1701,8 @@ class ProfileScreen extends StatelessWidget {
             ),
           ),
           _ProfileOption(
-            icon: Icons.shopping_bag_outlined,
-            title: 'Shopping bag',
+            icon: Icons.bookmark_add_outlined,
+            title: 'Fitting List',
             subtitle: '${store.cartCount} pieces',
             onTap: () => Navigator.of(
               context,
@@ -1058,7 +1731,7 @@ class ProfileScreen extends StatelessWidget {
         Text(
           isDesigner
               ? 'Application status updates appear in the notification icon.'
-              : 'Saved pieces and your bag are kept for this session only.',
+              : 'Saved pieces and your Fitting List are kept for this session only.',
           style: TextStyle(color: muted, fontSize: 11, height: 1.5),
         ),
       ],

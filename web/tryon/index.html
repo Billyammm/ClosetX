@@ -51,7 +51,7 @@
   <button type="button" data-view="front" aria-pressed="false">Front</button>
   <button type="button" data-view="back" aria-pressed="false">Back</button>
 </div>
-<div id="status">Loading shirt…</div>
+<div id="status">Loading garment…</div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -69,6 +69,13 @@ const DEFAULT_UNMATCHED_COLOR = '#F2F2F2'; // Legacy database default for an unm
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') === 'camera' ? 'camera' : '3d';
+const validModels = new Set([
+  'shirt.glb', 'crop_top.glb', 'blouse.glb', 'dress.glb', 'skirt.glb', 'hoodie.glb',
+]);
+const modelFromValue = (value) => validModels.has(value) ? value : 'shirt.glb';
+const validSizes = new Set(['S', 'M', 'L', 'XL']);
+let sizeFit = { ChestWide: 0, WaistWide: 0, SleeveWide: 0, Longer: 0 };
+let sizeFitTarget = { ...sizeFit };
 const statusEl = document.getElementById('status');
 const video = document.getElementById('video');
 const setStatus = (text) => { statusEl.textContent = text ?? ''; };
@@ -168,6 +175,7 @@ const printUniforms = {
   uBack: { value: emptyTexture },
   uHasFront: { value: 0 },
   uHasBack: { value: 0 },
+  uPatternMode: { value: 0 },
   uFrontRect: { value: new THREE.Vector4(0, 0, 1, 1) },
   uBackRect: { value: new THREE.Vector4(0, 0, 1, 1) },
   // Camera mode: MediaPipe person mask, so the shirt only covers the body.
@@ -197,6 +205,7 @@ uniform sampler2D uFront;
 uniform sampler2D uBack;
 uniform float uHasFront;
 uniform float uHasBack;
+uniform float uPatternMode;
 uniform vec4 uFrontRect;
 uniform vec4 uBackRect;
 uniform float uUseMask;
@@ -221,12 +230,19 @@ if (uUseMask > 0.5) {
 }
 if (gl_FrontFacing) {
   vec4 printColor = vec4(0.0);
-  // The GLB has no separate print material, so alpha-composite the untinted print
-  // over the fabric material and leave the rest of the torso panel unchanged.
-  if (uHasFront > 0.5 && vRestPos.z > -0.02) {
-    printColor = closetxPrint(uFront, uFrontRect, (vRestPos.x - uFrontRect.x) / (uFrontRect.z - uFrontRect.x));
-  } else if (uHasBack > 0.5 && vRestPos.z < 0.02) {
-    printColor = closetxPrint(uBack, uBackRect, (uBackRect.z - vRestPos.x) / (uBackRect.z - uBackRect.x));
+  if (uPatternMode < 0.5) {
+    if (uHasFront > 0.5 && vRestPos.z > -0.02) {
+      printColor = closetxPrint(uFront, uFrontRect, (vRestPos.x - uFrontRect.x) / (uFrontRect.z - uFrontRect.x));
+    } else if (uHasBack > 0.5 && vRestPos.z < 0.02) {
+      printColor = closetxPrint(uBack, uBackRect, (uBackRect.z - vRestPos.x) / (uBackRect.z - uBackRect.x));
+    }
+  } else if (uPatternMode < 1.5) {
+    vec2 patternUv = fract(vec2(vRestPos.x * 4.0, vRestPos.y * 3.0));
+    if (vRestPos.z >= 0.0 && uHasFront > 0.5) {
+      printColor = texture2D(uFront, patternUv);
+    } else if (vRestPos.z < 0.0 && uHasBack > 0.5) {
+      printColor = texture2D(uBack, vec2(1.0 - patternUv.x, patternUv.y));
+    }
   }
   diffuseColor.rgb = mix(diffuseColor.rgb, printColor.rgb, printColor.a);
 }`);
@@ -436,6 +452,11 @@ let designColorGeneration = 0;
 let shirtModel = null;
 function applyDesign(design) {
   currentDesign = { ...currentDesign, ...design };
+  const patternMode = currentDesign.patternMode ?? params.get('patternMode');
+  printUniforms.uPatternMode.value = patternMode === 'all_over_pattern'
+    ? 1
+    : patternMode === 'solid' ? 2 : 0;
+  if (currentDesign.size) setGarmentSize(currentDesign.size);
   const generation = ++designColorGeneration;
   return Promise.all([
     applyDesignColors(shirtModel, currentDesign, generation),
@@ -450,7 +471,12 @@ function applyDesign(design) {
 window.addEventListener('message', (event) => {
   if (event.origin !== location.origin) return;
   const data = event.data;
-  if (data && data.type === 'closetx:design') applyDesign(data);
+  if (data && data.type === 'closetx:design') {
+    const modelChanged = data.model &&
+      modelFromValue(data.model) !== modelFromValue(currentDesign.model);
+    applyDesign(data);
+    if (modelChanged) loadGarmentModel(data.model);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -475,13 +501,33 @@ const designReady = applyDesign({
   front: params.get('front'),
   back: params.get('back'),
   color: params.get('color'),
+  model: modelFromValue(params.get('model') ?? 'shirt.glb'),
+  patternMode: params.get('patternMode') ?? 'chest_graphic',
+  size: validSizes.has(params.get('size')) ? params.get('size') : 'M',
 });
 
 // GLTFLoader strips "." from node names ("UpperArm.L" -> "UpperArmL").
 const boneKey = (name) => name.replace(/\./g, '');
 let loggedMeshMaterials = false;
+const garmentLoader = new GLTFLoader();
+let activeModelFileName = null;
+let requestedModelFileName = null;
+let modelLoadGeneration = 0;
 
-new GLTFLoader().load(new URL('shirt.glb', import.meta.url).href, async (gltf) => {
+function loadGarmentModel(fileName) {
+  const selectedFile = modelFromValue(fileName);
+  if (selectedFile === requestedModelFileName) return;
+  requestedModelFileName = selectedFile;
+  const generation = ++modelLoadGeneration;
+  activeModelFileName = selectedFile;
+  garmentLoader.load(
+    new URL(selectedFile, import.meta.url).href,
+    async (gltf) => {
+  if (generation !== modelLoadGeneration) return;
+  if (shirtModel) shirtRoot.remove(shirtModel);
+  rig.bones = {};
+  rig.morphMeshes = [];
+  rig.ready = false;
   const model = gltf.scene;
   const meshes = [];
   model.traverse((o) => { if (o.isMesh) meshes.push(o); });
@@ -564,7 +610,50 @@ new GLTFLoader().load(new URL('shirt.glb', import.meta.url).href, async (gltf) =
     setStatus('Drag to rotate · scroll or pinch to zoom');
     setTimeout(() => setStatus(''), 3500);
   }
-}, undefined, (error) => setStatus('Could not load the shirt model: ' + (error.message ?? error)));
+    },
+    undefined,
+    (error) => {
+      if (generation !== modelLoadGeneration) return;
+      if (selectedFile !== 'shirt.glb') {
+        console.warn(`Could not load ${selectedFile}; falling back to shirt.glb.`, error);
+        requestedModelFileName = null;
+        loadGarmentModel('shirt.glb');
+        return;
+      }
+      setStatus('Could not load the garment model: ' + (error.message ?? error));
+    },
+  );
+}
+
+function setGarmentSize(size) {
+  const validSize = validSizes.has(size) ? size : 'M';
+  const offsets = {
+    S:  { ChestWide: -0.18, WaistWide: -0.16, SleeveWide: -0.12, Longer: -0.12 },
+    M:  { ChestWide: 0, WaistWide: 0, SleeveWide: 0, Longer: 0 },
+    L:  { ChestWide: 0.16, WaistWide: 0.14, SleeveWide: 0.12, Longer: 0.08 },
+    XL: { ChestWide: 0.30, WaistWide: 0.26, SleeveWide: 0.22, Longer: 0.16 },
+  };
+  sizeFitTarget = offsets[validSize];
+}
+
+function applyGarmentMorphs(deltaSeconds) {
+  for (const key of Object.keys(sizeFit)) {
+    sizeFit[key] += (sizeFitTarget[key] - sizeFit[key]) *
+      Math.min(1, deltaSeconds * 6);
+  }
+  for (const mesh of rig.morphMeshes) {
+    for (const [key, baseValue] of Object.entries(tracking.fit)) {
+      const index = mesh.morphTargetDictionary[key];
+      if (index !== undefined) {
+        mesh.morphTargetInfluences[index] = THREE.MathUtils.clamp(
+          baseValue + sizeFit[key], 0, 1,
+        );
+      }
+    }
+  }
+}
+
+loadGarmentModel(modelFromValue(params.get('model') ?? 'shirt.glb'));
 
 // Direction (in the bone's local space) from the bone's head to the centre of
 // the vertices it mostly drives.
@@ -984,13 +1073,6 @@ function solve(screen, world, vis) {
     Longer: 0.5,
   };
   for (const [key, goal] of Object.entries(goals)) tracking.fit[key] += (goal - tracking.fit[key]) * 0.05;
-  for (const mesh of rig.morphMeshes) {
-    for (const [key, value] of Object.entries(tracking.fit)) {
-      const index = mesh.morphTargetDictionary[key];
-      if (index !== undefined) mesh.morphTargetInfluences[index] = value;
-    }
-  }
-
   // Scale: pixels per metre from 2D vs 3D segment lengths (stable in profile,
   // because the torso length doesn't shrink when the person turns).
   const flat = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
@@ -1032,6 +1114,7 @@ renderer.setAnimationLoop(() => {
     trackPose();
     easePose(dt);
   }
+  applyGarmentMorphs(dt);
   if (viewGoal) {
     // Orbit (not cut straight through the shirt) towards the chosen side.
     const offset = camera.position.clone().sub(controls.target);

@@ -24,6 +24,7 @@ class TryOnView extends StatefulWidget {
     this.frontArtworkMimeType,
     this.backArtworkBytes,
     this.backArtworkMimeType,
+    this.size = 'M',
     super.key,
   });
 
@@ -35,6 +36,7 @@ class TryOnView extends StatefulWidget {
   final String? frontArtworkMimeType;
   final Uint8List? backArtworkBytes;
   final String? backArtworkMimeType;
+  final String size;
 
   @override
   State<TryOnView> createState() => _TryOnViewState();
@@ -77,7 +79,8 @@ class _TryOnViewState extends State<TryOnView> {
     } else if (_pageReady &&
         (oldWidget.shirtColorHex != widget.shirtColorHex ||
             oldWidget.frontAdjustment != widget.frontAdjustment ||
-            oldWidget.backAdjustment != widget.backAdjustment)) {
+            oldWidget.backAdjustment != widget.backAdjustment ||
+            oldWidget.size != widget.size)) {
       _sendDesignUpdate();
     }
   }
@@ -92,6 +95,9 @@ window.postMessage(${jsonEncode({
           'front': source.queryParameters['front'],
           'back': source.queryParameters['back'],
           'color': widget.shirtColorHex ?? source.queryParameters['color'],
+          'model': source.queryParameters['model'] ?? 'shirt.glb',
+          'patternMode': source.queryParameters['patternMode'] ?? 'chest_graphic',
+          'size': widget.size,
           'frontAdjustment': {'scale': widget.frontAdjustment.scale, 'offsetX': widget.frontAdjustment.offsetX, 'offsetY': widget.frontAdjustment.offsetY},
           'backAdjustment': {'scale': widget.backAdjustment.scale, 'offsetX': widget.backAdjustment.offsetX, 'offsetY': widget.backAdjustment.offsetY},
         })}, window.location.origin);
@@ -188,11 +194,15 @@ window.postMessage(${jsonEncode({
       return;
     }
 
-    final assetPath = switch (request.uri.path) {
-      '/tryon/index.html' => 'web/tryon/index.html',
-      '/tryon/shirt.glb' => 'web/tryon/shirt.glb',
-      _ => null,
-    };
+    final path = request.uri.path;
+    final garmentRequest = RegExp(
+      r'^/tryon/[A-Za-z0-9_-]+\.glb$',
+    ).hasMatch(path);
+    final assetPath = path == '/tryon/index.html'
+        ? 'web/tryon/index.html'
+        : garmentRequest
+        ? 'web/tryon/${path.substring('/tryon/'.length)}'
+        : null;
     if (assetPath == null) {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
@@ -200,7 +210,16 @@ window.postMessage(${jsonEncode({
     }
 
     try {
-      final asset = await rootBundle.load(assetPath);
+      ByteData asset;
+      try {
+        asset = await rootBundle.load(assetPath);
+      } on FlutterError {
+        if (!garmentRequest || path == '/tryon/shirt.glb') rethrow;
+        debugPrint(
+          'Try-on model "$assetPath" is not bundled; using shirt.glb.',
+        );
+        asset = await rootBundle.load('web/tryon/shirt.glb');
+      }
       request.response.headers.contentType = request.uri.path.endsWith('.html')
           ? ContentType.html
           : ContentType('model', 'gltf-binary');

@@ -4,6 +4,7 @@ import 'package:closetx/state/closet_store.dart';
 import 'package:closetx/state/session_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fixtures/garments.dart';
 
@@ -15,16 +16,16 @@ class _MockSessionStore extends SessionStore {
   bool get isShopper => true;
 
   @override
-  String? get userId => 'test-shopper';
+  String? get userId => null;
 
   @override
   UserProfile? get profile => const UserProfile(
-        id: 'test-shopper',
-        email: 'shopper@example.com',
-        fullName: 'Test Shopper',
-        role: AccountRole.shopper,
-        designerStatus: 'approved',
-      );
+    id: 'test-shopper',
+    email: 'shopper@example.com',
+    fullName: 'Test Shopper',
+    role: AccountRole.shopper,
+    designerStatus: 'approved',
+  );
 
   @override
   Future<void> ensureProfileLoaded() async {}
@@ -35,6 +36,7 @@ void main() {
   late SessionStore sessionStore;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     store = ClosetStore(garments: testGarments);
     sessionStore = _MockSessionStore();
   });
@@ -64,37 +66,37 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Add to bag'));
+    await tester.tap(find.text('Add to Fitting List'));
     await tester.pumpAndSettle();
   }
 
-  testWidgets('add-to-bag snackbar opens the shopping bag', (tester) async {
+  testWidgets('fitting-list snackbar opens the Fitting List', (tester) async {
     await openProductDetail(tester);
 
     expect(
-      find.text('${testGarments.first.name} added to your bag'),
+      find.text('${testGarments.first.name} added to your Fitting List'),
       findsOneWidget,
     );
     expect(store.cartCount, 1);
 
-    await tester.tap(find.text('VIEW BAG'));
+    await tester.tap(find.text('VIEW FITTING LIST'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Shopping bag'), findsOneWidget);
+    expect(find.text('Fitting List'), findsOneWidget);
     expect(find.text(testGarments.first.name), findsOneWidget);
     expect(
-      find.text('${testGarments.first.name} added to your bag'),
+      find.text('${testGarments.first.name} added to your Fitting List'),
       findsNothing,
     );
   });
 
-  testWidgets('add-to-bag snackbar disappears after its duration', (
+  testWidgets('fitting-list snackbar disappears after its duration', (
     tester,
   ) async {
     await openProductDetail(tester);
 
     expect(
-      find.text('${testGarments.first.name} added to your bag'),
+      find.text('${testGarments.first.name} added to your Fitting List'),
       findsOneWidget,
     );
 
@@ -102,7 +104,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('${testGarments.first.name} added to your bag'),
+      find.text('${testGarments.first.name} added to your Fitting List'),
       findsNothing,
     );
   });

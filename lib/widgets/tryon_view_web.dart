@@ -20,6 +20,7 @@ class TryOnView extends StatefulWidget {
     this.frontArtworkMimeType,
     this.backArtworkBytes,
     this.backArtworkMimeType,
+    this.size = 'M',
     super.key,
   });
 
@@ -31,6 +32,7 @@ class TryOnView extends StatefulWidget {
   final String? frontArtworkMimeType;
   final Uint8List? backArtworkBytes;
   final String? backArtworkMimeType;
+  final String size;
 
   @override
   State<TryOnView> createState() => _TryOnViewState();
@@ -48,7 +50,8 @@ class _TryOnViewState extends State<TryOnView> {
       if (_iframe != null) _iframe!.src = widget.src;
     } else if (oldWidget.shirtColorHex != widget.shirtColorHex ||
         oldWidget.frontAdjustment != widget.frontAdjustment ||
-        oldWidget.backAdjustment != widget.backAdjustment) {
+        oldWidget.backAdjustment != widget.backAdjustment ||
+        oldWidget.size != widget.size) {
       _sendDesignUpdate();
     }
   }
@@ -63,6 +66,11 @@ class _TryOnViewState extends State<TryOnView> {
       'color':
           widget.shirtColorHex ??
           Uri.parse(widget.src).queryParameters['color'],
+      'model': Uri.parse(widget.src).queryParameters['model'] ?? 'shirt.glb',
+      'patternMode':
+          Uri.parse(widget.src).queryParameters['patternMode'] ??
+          'chest_graphic',
+      'size': widget.size,
       'frontAdjustment': {
         'scale': widget.frontAdjustment.scale,
         'offsetX': widget.frontAdjustment.offsetX,

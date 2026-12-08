@@ -316,6 +316,9 @@ class SessionStore extends ChangeNotifier {
     required String bio,
     required String location,
     DesignImage? logo,
+    String? instagramUrl,
+    String? facebookUrl,
+    String? externalShopUrl,
   }) async {
     final userId = _userId;
     if (userId == null) throw const AuthException('Sign in first.');
@@ -326,6 +329,9 @@ class SessionStore extends ChangeNotifier {
       bio: bio,
       location: location,
       logo: logo,
+      instagramUrl: instagramUrl,
+      facebookUrl: facebookUrl,
+      externalShopUrl: externalShopUrl,
     );
     notifyListeners();
   }

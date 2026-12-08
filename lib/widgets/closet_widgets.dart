@@ -340,12 +340,12 @@ class CartCountButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final count = ClosetStoreScope.of(context).cartCount;
     return IconButton(
-      tooltip: 'Shopping bag',
+      tooltip: 'Fitting List',
       onPressed: onPressed,
       icon: Badge(
         isLabelVisible: count > 0,
         label: Text('$count'),
-        child: const Icon(Icons.shopping_bag_outlined),
+        child: const Icon(Icons.bookmark_add_outlined),
       ),
     );
   }
