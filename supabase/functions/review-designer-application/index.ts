@@ -13,16 +13,6 @@ function jsonResponse(status: number, body: Record<string, unknown>) {
   });
 }
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[character] ?? character);
-}
-
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -56,24 +46,18 @@ Deno.serve(async (request: Request) => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  const resendApiKey = Deno.env.get('RESEND_API_KEY');
-  const emailFrom = Deno.env.get('EMAIL_FROM');
-  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+  const emailJsServiceId = Deno.env.get('EMAILJS_SERVICE_ID');
+  const emailJsTemplateId = Deno.env.get('EMAILJS_TEMPLATE_ID');
+  const emailJsPublicKey = Deno.env.get('EMAILJS_PUBLIC_KEY');
+  const emailJsPrivateKey = Deno.env.get('EMAILJS_PRIVATE_KEY');
+  if (!supabaseUrl || !anonKey) {
     console.error('Required Supabase Edge Function environment variables are missing.');
     return jsonResponse(500, { error: 'Application review is not configured on the server.' });
   }
-  if (!resendApiKey || !emailFrom) {
-    console.error('Resend email environment variables are missing.');
-    return jsonResponse(500, {
-      error: 'Email notifications are not configured. Set RESEND_API_KEY and EMAIL_FROM in Supabase secrets.',
-    });
-  }
-
   const token = authorization.slice('Bearer '.length);
   const userClient = createClient(supabaseUrl, anonKey, {
     auth: { autoRefreshToken: false, persistSession: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: { headers: { Authorization: 'Bearer ' + token } },
   });
   const { data: { user }, error: authError } = await userClient.auth.getUser(token);
   if (authError || !user) {
@@ -83,11 +67,8 @@ Deno.serve(async (request: Request) => {
     return jsonResponse(403, { error: 'Only a ClosetX administrator can review applications.' });
   }
 
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
   const reviewedAt = new Date().toISOString();
-  const { data: profile, error: reviewError } = await adminClient
+  const { data: profile, error: reviewError } = await userClient
     .from('profiles')
     .update({
       designer_status: body.status,
@@ -125,35 +106,45 @@ Deno.serve(async (request: Request) => {
   const message = approved
     ? 'Your ClosetX designer account is now approved. Sign in to create your brand and upload designs.'
     : `Your ClosetX designer application was not approved.${reason ? ` Review reason: ${reason}` : ''}`;
-  const safeName = escapeHtml(name);
-  const safeMessage = escapeHtml(message);
-  const emailPayload = {
-    from: emailFrom,
-    to: [recipient],
-    subject: title,
-    text: `Hi ${name},\n\n${message}\n\nThe ClosetX team`,
-    html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#172033"><h1 style="font-size:22px">${escapeHtml(title)}</h1><p>Hi ${safeName},</p><p>${safeMessage}</p><p>The ClosetX team</p></div>`,
-  };
+  if (!emailJsServiceId || !emailJsTemplateId || !emailJsPublicKey || !emailJsPrivateKey) {
+    console.error('EmailJS environment variables are missing.');
+    return jsonResponse(200, {
+      success: true,
+      emailSent: false,
+      warning: 'The application decision was saved, but email notifications are not configured. Set EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, and EMAILJS_PRIVATE_KEY in Supabase secrets.',
+    });
+  }
 
   try {
-    const emailResponse = await fetch('https://api.resend.com/emails', {
+    const emailResponse = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(emailPayload),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        service_id: emailJsServiceId,
+        template_id: emailJsTemplateId,
+        user_id: emailJsPublicKey,
+        accessToken: emailJsPrivateKey,
+        template_params: {
+          to_email: recipient,
+          to_name: name,
+          subject: title,
+          application_status: approved ? 'approved' : 'declined',
+          message,
+          rejection_reason: approved ? '' : reason,
+        },
+      }),
     });
     if (!emailResponse.ok) {
-      console.error('Resend rejected the designer application email:', emailResponse.status);
+      const errorDetails = await emailResponse.text();
+      console.error('EmailJS rejected the designer application email:', emailResponse.status, errorDetails);
       return jsonResponse(200, {
         success: true,
         emailSent: false,
-        warning: 'The application decision was saved, but the email notification could not be sent. Check the Resend sender configuration.',
+        warning: 'The application decision was saved, but EmailJS could not send the notification. Check the EmailJS service and template configuration.',
       });
     }
   } catch (error) {
-    console.error('Could not reach Resend for the designer application email:', error);
+    console.error('Could not reach EmailJS for the designer application email:', error);
     return jsonResponse(200, {
       success: true,
       emailSent: false,

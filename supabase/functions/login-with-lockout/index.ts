@@ -84,6 +84,13 @@ Deno.serve(async (request: Request) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const { data, error } = await authClient.auth.signInWithPassword({ email, password });
+  // Auth reports this after checking the password, so it is not a failure.
+  if (error?.code === 'email_not_confirmed') {
+    return jsonResponse(403, {
+      error: 'Confirm your email first. Open the link we sent you, then log in.',
+      emailNotConfirmed: true,
+    });
+  }
   if (error || !data.session) {
     if (!ipWindowValid) {
       await adminClient.from('login_ip_attempts').upsert({

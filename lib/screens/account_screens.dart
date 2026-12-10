@@ -32,13 +32,12 @@ String _friendlyError(Object error) {
     }
     if (error.status == 401 && error.attemptsLeft > 0) {
       final attemptWord = error.attemptsLeft == 1 ? 'attempt' : 'attempts';
-      if (error.lockoutStage == 2) {
-        return 'Invalid email or password. ${error.attemptsLeft} $attemptWord left before your account is locked.';
-      }
-      if (error.nextLockSeconds == 60) {
-        return 'Invalid email or password. ${error.attemptsLeft} $attemptWord left before a 1-minute lock.';
-      }
-      return 'Invalid email or password. ${error.attemptsLeft} $attemptWord left before a ${error.nextLockSeconds}-second lock.';
+      // Locks are timed only (30 s, 1 min, then 5 min); none needs an admin.
+      final seconds = error.nextLockSeconds;
+      final lock = seconds % 60 == 0
+          ? '${seconds ~/ 60}-minute'
+          : '$seconds-second';
+      return 'Invalid email or password. ${error.attemptsLeft} $attemptWord left before a $lock lock.';
     }
     for (final key in const ['error', 'message', 'detail', 'msg']) {
       final serverMessage = error.body[key];
@@ -592,23 +591,33 @@ class _LoginScreenState extends State<LoginScreen> {
       if (_isCreatingAccount) {
         final isDesignerApplication = _role == AccountRole.designer;
         final fullName = _nameController.text.trim();
-        if (isDesignerApplication) {
-          await session.signUp(
-            email: email,
-            password: password,
-            fullName: fullName,
-          );
-        } else {
-          await session.signUpShopper(
-            email: email,
-            password: password,
-            fullName: fullName,
-          );
-        }
+        final signedIn = isDesignerApplication
+            ? await session.signUp(
+                email: email,
+                password: password,
+                fullName: fullName,
+              )
+            : await session.signUpShopper(
+                email: email,
+                password: password,
+                fullName: fullName,
+              );
         if (!mounted) return;
-        if (isDesignerApplication) {
-          await _showDesignerApplicationSubmitted(context, email);
-          if (!mounted) return;
+        await _showAccountCreated(
+          context,
+          email: email,
+          needsConfirmation: !signedIn,
+          isDesignerApplication: isDesignerApplication,
+        );
+        if (!mounted) return;
+        if (!signedIn) {
+          // Log in after confirming. The email stays filled.
+          setState(() {
+            _isCreatingAccount = false;
+            _passwordController.clear();
+            _confirmPasswordController.clear();
+          });
+          return;
         }
       } else {
         await session.signIn(email: email, password: password);
@@ -723,17 +732,31 @@ class _GoogleRoleSetupScreenState extends State<GoogleRoleSetupScreen> {
   }
 }
 
-Future<void> _showDesignerApplicationSubmitted(
-  BuildContext context,
-  String email,
-) async {
+/// After sign-up. Shoppers who are signed in at once need no dialog.
+Future<void> _showAccountCreated(
+  BuildContext context, {
+  required String email,
+  required bool needsConfirmation,
+  required bool isDesignerApplication,
+}) async {
+  if (!needsConfirmation && !isDesignerApplication) return;
+  const confirm =
+      'Check your email for a link to confirm your account, then log in. '
+      'If you already have a ClosetX account with this email, log in or use '
+      '"Forgot password?" instead.';
+  final review =
+      'Your designer application is pending review. We’ll email $email when '
+      'an admin accepts or declines it.';
   await showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Application submitted'),
+      title: Text(
+        isDesignerApplication ? 'Application submitted' : 'Confirm your email',
+      ),
       content: Text(
-        'Your designer application is pending review. We’ll email $email '
-        'when an admin accepts or declines your application.',
+        needsConfirmation
+            ? (isDesignerApplication ? '$confirm\n\n$review' : confirm)
+            : review,
       ),
       actions: [
         FilledButton(

@@ -22,7 +22,7 @@ Stack: Flutter 3.47.9 / Dart `^3.8.0`; Supabase (Auth, Postgres + RLS, Storage, 
 | `lib/widgets/tryon_view_web.dart`, `tryon_view_stub.dart` | Embed/bridge the try-on page (web iframe / Android WebView) | Try-on integration |
 | `web/tryon/index.html`, `shirt.glb`, `crop_top.glb` | three.js + MediaPipe runtime; try-on visuals and behavior | Try-on changes (not the Flutter app) |
 | `supabase/migrations/*.sql` | Schema, timestamp order. Base is `20261006000000`; later files are additive | Schema changes. Read the newest first for current shape, base for origin |
-| `supabase/functions/*/index.ts` | 8 Edge Functions: account security, lockout, password reset, account creation, designer application review, admin removal functions | Auth/admin/server logic |
+| `supabase/functions/*/index.ts` | 6 Edge Functions: account security, lockout, password reset, designer application review, admin removal functions (sign-up uses Supabase Auth directly) | Auth/admin/server logic |
 | `admin-dashboard/` | Separate static dashboard (`VERSION` 1.2.4), own Supabase client, admin moderation/charts | Dashboard changes |
 | `scripts/install-latest-app.ps1` / `.cmd` | Release installer that rebuilds and installs the signed APK | Android updates |
 | `.github/workflows/*` | `web-deploy.yml` (main → Vercel) and `android-release.yml` (`v*` tag → signed APK + GitHub Release) | CI/deploy changes |

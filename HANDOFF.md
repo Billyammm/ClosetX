@@ -2,13 +2,30 @@
 
 Open work, plus the latest finished work that is not yet committed or verified.
 
+## Repo synced to deployed Edge Functions (2026-12-11, not committed)
+
+- `supabase functions download` showed two deployed functions differed from the repo (edited outside git before). Copied the deployed versions in: `review-designer-application` (decision email via **EmailJS**, `EMAILJS_TEMPLATE_ID`; Resend is gone; profile update uses the admin's own client and RLS) and `admin-remove-design` (deletes the row first, then images; image cleanup failure is a warning). README now documents EmailJS. EmailJS is the only email provider. The other six deployed functions matched the repo.
+
+## Security fixes H1–M2 from the 2026-12-11 audit (released as v1.1.6)
+
+- `login-with-lockout` and `password-security` deployed 2026-12-11 with `--no-verify-jwt` (as before). Code pushed to `main`, APK tag `v1.1.6`. Left: owner turns on Confirm email and tests a sign-up, then delete `create-designer-account` / `create-shopper-account`.
+
+- **Status 2026-12-11:** owner ran `20261217000000` and `20261218000000` in the SQL editor (not in Supabase migration history, like the earlier ones) Custom SMTP is set to the owner's own Gmail (`app.closetx@gmail.com` could not make an app password yet; switch later in SMTP Settings, no code change). A test invite arrived, so SMTP works. Confirm signup template pasted. Access token hook enabled; Google and designer password log-ins still work with it. Still to do: deploy `login-with-lockout` + `password-security`, push, APK, Confirm email on, then delete `create-*-account`.
+
+- **H1 sign-up (owner chose Gmail SMTP):** the app signs up with Supabase Auth directly (`SessionStore._signUp`, metadata `role` + `full_name`, `emailRedirectTo` web URL or `closetx://login-callback/`). With "Confirm email" on, Supabase emails the confirmation link through custom SMTP (Gmail app password); EmailJS has no free template left. Same reply for existing emails; Supabase's own per-IP and email rate limits apply. The `create-shopper-account` / `create-designer-account` functions are deleted from the repo and **must be deleted from Supabase** (`supabase functions delete …`), or outsiders can still create confirmed accounts through them. If "Confirm email" is off, sign-up signs in at once as before. `login-with-lockout` returns 403 `emailNotConfirmed` instead of counting a failure. "Forgot password" now also confirms the email, so an owner can recover an account someone else registered.
+- **H2 lockout:** `public.closetx_access_token_hook` (migration `20261217000000_auth_hardening.sql`) refuses tokens for admin-locked accounts and password sign-ins during a timed lock, including direct Supabase Auth calls. Inactive until enabled in Authentication → Hooks. **Timer only (owner's decision):** `20261218000000_timer_only_lockout.sql` removes the automatic admin lock from `record_login_failure`; every 3 failures give 30 s, 1 min, then 5 min (repeating). Accounts already admin-locked are unlocked by that migration. Still open: failed guesses made directly against Supabase Auth are not counted (only Supabase's own rate limits apply), and the IP is read from the first `X-Forwarded-For` value, which callers can set.
+- **M1 reset:** the reset link is claimed atomically before the password changes (released if the change fails), and `revoke_user_sessions` (service role only) ends all sessions. The old `admin.signOut(userId)` call could not work: it takes a session JWT.
+- **M2 role choice:** `app.dart` no longer `pushReplacement`s to `ClosetShell` for guests; a `_browsing` flag keeps one root builder, so Google sign-in from guest mode reaches `GoogleRoleSetupScreen` on Android.
+- Also fixed: `functions.invoke` throws on error replies, so the old status checks never ran and server messages were lost. `SessionStore._invokeAccountFunction` now passes them on for forgot and reset.
+- `flutter analyze` clean, 56 tests pass. Edge Functions not type-checked (no Deno here) and nothing tested against the live project.
+
 ## Google sign-in restored (2026-12-11, released as v1.1.5)
 
 - "Continue with Google" button is back on `LoginScreen` (`lib/screens/account_screens.dart`), under Log in, hidden on forgot/reset password. It calls the existing `SessionStore.signInWithGoogle()`; first-time Google users still get `GoogleRoleSetupScreen`.
 - A pushed sign-in screen (save prompts) closes itself when the Google session arrives. The root screen is swapped by `app.dart`.
 - It was removed in `8cdea50` (no reason given). `test/widget_test.dart` now expects the button; taps there use `ensureVisible` because the button pushes the guest link below the test viewport.
 - `flutter analyze` clean, all 56 tests pass. Owner confirmed Google sign-in works on the live web (closetxapp.vercel.app). **Android APK v1.1.5 not yet tried on a device.** (v1.1.4 tag has no release: CI failed because the renamed sign-in test was still named in android-release.yml.) Google provider + OAuth web client were set up by the owner on 2026-12-11.
-- **New web address:** `https://closetxapp.vercel.app` (added in Vercel alongside the old `web-hazel-theta-87.vercel.app`). Code, CI and README now use it. Remove the old domain only after Supabase Site/Redirect URLs and the Google client's JavaScript origins are switched and a deploy works.
+- **Web address:** `https://closetxapp.vercel.app`. Code, CI, README, Supabase Site/Redirect URLs, the Google client origin and the `PASSWORD_RESET_URL` secret all use it. The old `web-hazel-theta-87.vercel.app` domain was removed from Vercel on 2026-12-11.
 - **Testing Google locally:** web Google returns to `CLOSETX_WEB_URL` (production by default), and PKCE fails across origins ("Code verifier could not be found"). Run with `--dart-define=CLOSETX_WEB_URL=http://localhost:5174` and add `http://localhost:5174` to Supabase Redirect URLs.
 
 ## Tooling (2026-12-10)

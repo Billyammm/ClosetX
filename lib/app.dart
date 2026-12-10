@@ -19,6 +19,10 @@ class _ClosetXAppState extends State<ClosetXApp> {
   late final ClosetStore _store = ClosetStore(garments: const []);
   late final SessionStore _session = SessionStore();
 
+  /// Past the first sign-in screen (as a guest or signed in), so signing out
+  /// keeps the app open as a guest, as before.
+  bool _browsing = false;
+
   @override
   void dispose() {
     _store.dispose();
@@ -36,19 +40,17 @@ class _ClosetXAppState extends State<ClosetXApp> {
           title: 'ClosetX',
           debugShowCheckedModeBanner: false,
           theme: buildClosetTheme(),
+          // One builder decides the root, so a Google sign-in started while
+          // browsing as a guest still reaches the role choice.
           home: AnimatedBuilder(
             animation: _session,
             builder: (context, _) {
-              if (!_session.isSignedIn) {
+              if (!_session.isSignedIn && !_browsing) {
                 return LoginScreen(
-                  onContinue: () => Navigator.of(context).pushReplacement(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const ClosetShell(),
-                    ),
-                  ),
+                  onContinue: () => setState(() => _browsing = true),
                 );
               }
-              return _session.needsGoogleRoleSelection
+              return _session.isSignedIn && _session.needsGoogleRoleSelection
                   ? const GoogleRoleSetupScreen()
                   : const ClosetShell();
             },

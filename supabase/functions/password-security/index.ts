@@ -193,21 +193,42 @@ Deno.serve(async (request: Request) => {
       });
     }
 
+    // Claim the link before using it, so two requests cannot both succeed.
+    const { data: claimed } = await adminClient.from('password_reset_tokens')
+      .update({ used_at: new Date().toISOString() })
+      .eq('id', resetToken.id)
+      .is('used_at', null)
+      .select('id');
+    if (!claimed?.length) {
+      return jsonResponse(400, { error: 'This password reset link is invalid or expired.' });
+    }
+
+    // The link reached this inbox, which proves ownership: confirm the email
+    // too, so an unconfirmed account (signed up by someone else, or whose
+    // confirmation email was lost) is recovered by its real owner.
     const { error: updateError } = await adminClient.auth.admin.updateUserById(
       resetToken.user_id,
-      { password },
+      { password, email_confirm: true },
     );
-    if (updateError) return jsonResponse(400, { error: 'Could not update the password.' });
+    if (updateError) {
+      // Release the link so the person can try again.
+      await adminClient.from('password_reset_tokens')
+        .update({ used_at: null })
+        .eq('id', resetToken.id);
+      return jsonResponse(400, { error: 'Could not update the password.' });
+    }
 
-    await adminClient.from('password_reset_tokens')
-      .update({ used_at: new Date().toISOString() })
-      .eq('id', resetToken.id);
     await adminClient.from('password_reset_tokens')
       .update({ used_at: new Date().toISOString() })
       .eq('user_id', resetToken.user_id)
       .is('used_at', null);
     await adminClient.rpc('reset_login_lockout', { p_user_id: resetToken.user_id });
-    await adminClient.auth.admin.signOut(resetToken.user_id, 'global');
+    // admin.signOut() takes a session JWT, not a user id, so it could not
+    // end other devices' sessions. This removes them all.
+    const { error: revokeError } = await adminClient.rpc('revoke_user_sessions', {
+      p_user_id: resetToken.user_id,
+    });
+    if (revokeError) console.error('Could not end sessions after password reset:', revokeError);
 
     return jsonResponse(200, { success: true });
   }

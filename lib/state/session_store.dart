@@ -46,15 +46,6 @@ class LoginFailure implements Exception {
         ? value.toInt()
         : 30;
   }
-
-  int get lockoutStage {
-    final value = body['stage'];
-    return value is int
-        ? value
-        : value is num
-        ? value.toInt()
-        : 0;
-  }
 }
 
 class SessionStore extends ChangeNotifier {
@@ -275,19 +266,33 @@ class SessionStore extends ChangeNotifier {
     await ensureProfileLoaded();
   }
 
-  Future<String> requestPasswordReset({required String email}) async {
-    final response = await _client.functions.invoke(
-      'password-security',
-      body: {'action': 'forgot', 'email': email},
-    );
-    final body = response.data is Map ? response.data as Map : const {};
-    if (response.status < 200 || response.status >= 300) {
+  /// Calls an account Edge Function and returns its JSON body. invoke()
+  /// throws on error replies, so their server message (rate limit, expired
+  /// link, ...) is rethrown as an [AuthException] instead of being lost.
+  /// Network failures are left as they are for the usual connection message.
+  Future<Map<dynamic, dynamic>> _invokeAccountFunction(
+    String function,
+    Map<String, dynamic> body, {
+    required String fallbackError,
+  }) async {
+    final FunctionResponse response;
+    try {
+      response = await _client.functions.invoke(function, body: body);
+    } on FunctionsHttpException catch (error) {
+      final details = error.details;
+      final message = details is Map ? details['error'] : null;
       throw AuthException(
-        body['error'] is String
-            ? body['error'] as String
-            : 'Could not process the password reset request.',
+        message is String && message.isNotEmpty ? message : fallbackError,
       );
     }
+    return response.data is Map ? response.data as Map : const {};
+  }
+
+  Future<String> requestPasswordReset({required String email}) async {
+    final body = await _invokeAccountFunction('password-security', {
+      'action': 'forgot',
+      'email': email,
+    }, fallbackError: 'Could not process the password reset request.');
     return body['message'] is String
         ? body['message'] as String
         : 'If this account exists, a reset link has been sent';
@@ -297,23 +302,12 @@ class SessionStore extends ChangeNotifier {
     required String token,
     required String password,
   }) async {
-    final response = await _client.functions.invoke(
-      'password-security',
-      body: {
-        'action': 'reset',
-        'token': token,
-        'password': password,
-        'confirmPassword': password,
-      },
-    );
-    if (response.status < 200 || response.status >= 300) {
-      final body = response.data is Map ? response.data as Map : const {};
-      throw AuthException(
-        body['error'] is String
-            ? body['error'] as String
-            : 'Could not update the password.',
-      );
-    }
+    await _invokeAccountFunction('password-security', {
+      'action': 'reset',
+      'token': token,
+      'password': password,
+      'confirmPassword': password,
+    }, fallbackError: 'Could not update the password.');
   }
 
   Future<void> signInWithGoogle() async {
@@ -342,44 +336,43 @@ class SessionStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> signUp({
+  /// Signs up a designer applicant (profile starts `pending`). Returns
+  /// whether they are signed in now; false means Supabase emailed a
+  /// confirmation link (Confirm email on) and they log in after opening it.
+  Future<bool> signUp({
     required String email,
     required String password,
     required String fullName,
-  }) async {
-    final response = await _client.functions.invoke(
-      'create-designer-account',
-      body: {'email': email, 'password': password, 'fullName': fullName},
-    );
-    if (response.status < 200 || response.status >= 300) {
-      final error = response.data is Map ? response.data['error'] : null;
-      throw AuthException(
-        error is String && error.isNotEmpty
-            ? error
-            : 'Could not create the designer account.',
-      );
-    }
-    await signIn(email: email, password: password);
-  }
+  }) => _signUp(email, password, fullName, AccountRole.designer);
 
-  Future<void> signUpShopper({
+  /// Signs up a shopper; see [signUp].
+  Future<bool> signUpShopper({
     required String email,
     required String password,
     required String fullName,
-  }) async {
-    final response = await _client.functions.invoke(
-      'create-shopper-account',
-      body: {'email': email, 'password': password, 'fullName': fullName},
+  }) => _signUp(email, password, fullName, AccountRole.shopper);
+
+  // Supabase Auth sends the confirmation email itself (custom SMTP), and the
+  // create_closetx_profile trigger reads role/full_name from this metadata.
+  // An address that already has an account gets the same reply and no
+  // session, so sign-up cannot be used to find out who is registered.
+  Future<bool> _signUp(
+    String email,
+    String password,
+    String fullName,
+    AccountRole role,
+  ) async {
+    final response = await _client.auth.signUp(
+      email: email,
+      password: password,
+      data: {'full_name': fullName, 'role': role.name},
+      emailRedirectTo: kIsWeb ? closetxWebUrl : 'closetx://login-callback/',
     );
-    if (response.status < 200 || response.status >= 300) {
-      final error = response.data is Map ? response.data['error'] : null;
-      throw AuthException(
-        error is String && error.isNotEmpty
-            ? error
-            : 'Could not create the shopper account.',
-      );
-    }
-    await signIn(email: email, password: password);
+    final session = response.session;
+    if (session == null) return false;
+    await _syncUser(session.user);
+    await ensureProfileLoaded();
+    return true;
   }
 
   Future<void> signOut() async {

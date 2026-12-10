@@ -161,19 +161,56 @@ notifications when prompted.
    The mobile redirect must match the value in
    `lib/state/session_store.dart` exactly. Web Google sign-in always returns to
    the production URL above, including when started from a Vercel preview.
-   Designer and shopper accounts created by the app are confirmed immediately;
-   email verification is not required. If email confirmation should also be
-   disabled for other Supabase signup flows, turn off **Confirm email** under
-   **Authentication → Providers → Email**. Without confirmation, users can
-   register using an address they do not own. Deploy the designer signup
-   function after linking the Supabase CLI to the project:
+   **Sign-up and email confirmation.** The app signs people up with Supabase
+   Auth (`SessionStore._signUp`), passing `role` and `full_name`; the
+   `create_closetx_profile` trigger makes designers `pending`. With **Confirm
+   email** on, Supabase emails a confirmation link through custom SMTP
+   (Gmail), and the person logs in after opening it. This stops anyone
+   registering an address they do not own, and an address that already has an
+   account gets the same reply. "Forgot password" also confirms the address.
+   EmailJS still sends password reset and designer decision emails.
+
+   Set up once:
+   - **Gmail:** on the sending Gmail account, turn on 2-Step Verification,
+     then create an **App password** (Google Account → Security → App
+     passwords).
+   - **Authentication → Emails → SMTP Settings:** enable custom SMTP. Host
+     `smtp.gmail.com`, port `465`, username = the Gmail address, password =
+     the app password, sender email = the Gmail address, sender name
+     `ClosetX`.
+   - **Authentication → Sign In / Providers → Email:** turn **Confirm email**
+     on.
+   - **Authentication → Email Templates → Confirm signup:** set the subject
+     and body; the link is `{{ .ConfirmationURL }}`.
+   - **Authentication → Rate Limits:** check "emails sent per hour" is high
+     enough for a busy day.
+   - **Authentication → URL Configuration:** the redirect URLs must include
+     the web URL and `closetx://login-callback/` (already needed for Google).
+   - Delete the old sign-up functions, which created accounts without
+     confirmation: `supabase functions delete create-designer-account` and
+     `supabase functions delete create-shopper-account`.
+
+   **Lockout and password reset.**
+   - Apply `supabase/migrations/20261217000000_auth_hardening.sql`, then
+     `20261218000000_timer_only_lockout.sql`. Wrong passwords only cause
+     timed locks (3 tries each: 30 s, 1 min, then 5 min, repeating); no
+     account needs an admin to unlock it.
+   - Deploy the changed functions with the Supabase CLI:
 
    ```powershell
-   supabase functions deploy create-designer-account
+   supabase functions deploy login-with-lockout
+   supabase functions deploy password-security
    ```
 
-   Existing unconfirmed accounts must be confirmed once in
-   **Authentication → Users** before they can sign in.
+   - In **Authentication → Hooks**, add a **Customize Access Token (JWT)
+     Claims** hook using the Postgres function
+     `public.closetx_access_token_hook`. It refuses tokens for admin-locked
+     accounts and password sign-ins during a timed lockout, including
+     sign-ins that call Supabase Auth directly instead of `login-with-lockout`.
+
+   Accounts already confirmed are unaffected. An unconfirmed account can be
+   confirmed in **Authentication → Users**, or by its owner through
+   "Forgot password".
 3. In **Authentication → Users**, set this account's **App metadata** to
    `{"closetx_admin": true}` for each administrator. Admins must sign out and
    sign back in after changing app metadata.
@@ -298,16 +335,19 @@ admin, removes the selected design, and cleans up its uploaded images.
 The app confirms when a designer application is submitted. When an admin
 accepts or declines a pending application, the dashboard calls the
 `review-designer-application` Edge Function, which updates the application and
-sends the decision to the applicant's registered email address using Resend.
-The notification is delivered to the applicant's email inbox (including Gmail
-addresses); `EMAIL_FROM` is the verified sender address.
+sends the decision to the applicant's registered email address using EmailJS
+(ClosetX's only email provider; password reset emails use it too).
 
-1. Verify a sender domain in Resend and create an API key.
+1. In EmailJS, create a template for the decision email. It receives
+   `to_email`, `to_name`, `subject`, `application_status` (`approved` or
+   `declined`), `message` and `rejection_reason`.
 2. Set the Edge Function secrets in the linked Supabase project:
 
    ```powershell
-   supabase secrets set RESEND_API_KEY=re_your_api_key
-   supabase secrets set "EMAIL_FROM=ClosetX <notifications@your-verified-domain.com>"
+   supabase secrets set EMAILJS_SERVICE_ID=your_service_id
+   supabase secrets set EMAILJS_TEMPLATE_ID=your_decision_template_id
+   supabase secrets set EMAILJS_PUBLIC_KEY=your_public_key
+   supabase secrets set EMAILJS_PRIVATE_KEY=your_private_key
    ```
 
 3. Deploy the function:
@@ -316,10 +356,11 @@ addresses); `EMAIL_FROM` is the verified sender address.
    supabase functions deploy review-designer-application
    ```
 
-The Resend API key and Supabase service-role key remain server-side and must
-never be added to the Flutter app, dashboard configuration, or source control.
-If a decision is saved but Resend cannot accept the email, the dashboard
-displays a warning rather than reporting that the notification was sent.
+The EmailJS private key and Supabase service-role key remain server-side and
+must never be added to the Flutter app, dashboard configuration, or source
+control. If a decision is saved but EmailJS cannot send the email (or its
+secrets are missing), the dashboard displays a warning rather than reporting
+that the notification was sent.
 
 The app only displays published designs fetched from the configured Supabase
 project. It does not bundle fallback/sample products. If the project

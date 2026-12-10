@@ -73,21 +73,6 @@ Deno.serve(async (request: Request) => {
     return jsonResponse(404, { error: 'Design not found.' });
   }
 
-  const imagePaths = [...new Set([
-    design.front_image_path,
-    design.back_image_path,
-    design.thumbnail_path,
-  ].filter((path): path is string => typeof path === 'string' && path.length > 0))];
-  if (imagePaths.length) {
-    const { error: storageError } = await adminClient.storage
-      .from('design-images')
-      .remove(imagePaths);
-    if (storageError) {
-      console.error('Could not remove design images:', storageError);
-      return jsonResponse(500, { error: 'Could not remove the design images.' });
-    }
-  }
-
   const { data: deletedDesign, error: deleteError } = await adminClient
     .from('designs')
     .delete()
@@ -100,6 +85,24 @@ Deno.serve(async (request: Request) => {
   }
   if (!deletedDesign) {
     return jsonResponse(404, { error: 'Design was already removed.' });
+  }
+
+  const imagePaths = [...new Set([
+    design.front_image_path,
+    design.back_image_path,
+    design.thumbnail_path,
+  ].filter((path): path is string => typeof path === 'string' && path.length > 0))];
+  if (!imagePaths.length) return jsonResponse(200, { success: true });
+
+  const { error: storageError } = await adminClient.storage
+    .from('design-images')
+    .remove(imagePaths);
+  if (storageError) {
+    console.error('Design was removed but uploaded images could not be cleaned up:', storageError);
+    return jsonResponse(200, {
+      success: true,
+      warning: 'One or more uploaded images could not be deleted.',
+    });
   }
 
   return jsonResponse(200, { success: true });
