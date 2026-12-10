@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 920" role="img" aria-label="ClosetX system architecture diagram">
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M0 0 L10 5 L0 10 z" fill="#9A9486"/>
+      </marker>
+      <marker id="arrowAccent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M0 0 L10 5 L0 10 z" fill="#D9836B"/>
+      </marker>
+
+      <clipPath id="clipUsers1"><rect x="16" y="20" width="288" height="70" rx="14"/></clipPath>
+      <clipPath id="clipUsers2"><rect x="336" y="20" width="288" height="70" rx="14"/></clipPath>
+      <clipPath id="clipUsers3"><rect x="656" y="20" width="288" height="70" rx="14"/></clipPath>
+      <clipPath id="clipApp"><rect x="16" y="130" width="600" height="200" rx="18"/></clipPath>
+      <clipPath id="clipTryon"><rect x="640" y="130" width="304" height="200" rx="18"/></clipPath>
+      <clipPath id="clipAdmin"><rect x="16" y="760" width="440" height="140" rx="16"/></clipPath>
+    </defs>
+
+    <!-- People -->
+    <g>
+      <rect x="16" y="20" width="288" height="70" rx="14" fill="#2A2822" stroke="#4A463C"/>
+      <g clip-path="url(#clipUsers1)"><rect x="16" y="20" width="288" height="6" fill="#A9B49C"/></g>
+      <text x="38" y="48" font-size="14.5" font-weight="700" fill="#F7F5F0">Shoppers</text>
+      <text x="38" y="68" font-size="10.5" fill="#BFB9AA">Browse · try on · save, rate, message</text>
+
+      <rect x="336" y="20" width="288" height="70" rx="14" fill="#2A2822" stroke="#4A463C"/>
+      <g clip-path="url(#clipUsers2)"><rect x="336" y="20" width="288" height="6" fill="#D9836B"/></g>
+      <text x="358" y="48" font-size="14.5" font-weight="700" fill="#F7F5F0">Designers</text>
+      <text x="358" y="68" font-size="10.5" fill="#BFB9AA">Brand · upload art · submit for review · revise</text>
+
+      <rect x="656" y="20" width="288" height="70" rx="14" fill="#2A2822" stroke="#4A463C"/>
+      <g clip-path="url(#clipUsers3)"><rect x="656" y="20" width="288" height="6" fill="#93AEBB"/></g>
+      <text x="678" y="48" font-size="14.5" font-weight="700" fill="#F7F5F0">Administrators</text>
+      <text x="678" y="68" font-size="10.5" fill="#BFB9AA">Review applications · manage accounts · analytics</text>
+    </g>
+
+    <!-- People -> app -->
+    <line x1="480" y1="90" x2="480" y2="124" stroke="#9A9486" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="492" y="112" font-size="9.5" fill="#A8A294">shoppers + designers</text>
+
+    <!-- ClosetX app -->
+    <g>
+      <rect x="16" y="130" width="600" height="200" rx="18" fill="#F7F5F0" stroke="#D8D2C4"/>
+      <g clip-path="url(#clipApp)"><rect x="16" y="130" width="600" height="8" fill="#B46750"/></g>
+      <text x="44" y="162" font-size="21" font-weight="750" fill="#26251F" letter-spacing="-0.02em">ClosetX app</text>
+      <text x="44" y="182" font-size="11" fill="#5E5D55">Flutter · Android · iOS · web · one codebase</text>
+      <line x1="44" y1="194" x2="576" y2="194" stroke="#E4DFD3" stroke-width="1.5"/>
+
+      <text x="44" y="218" font-size="11" fill="#26251F"><tspan font-weight="700">Discover</tspan> · <tspan font-weight="700">Closet</tspan> · <tspan font-weight="700">Try-on</tspan> · <tspan font-weight="700">Messaging</tspan> · <tspan font-weight="700">Account</tspan></text>
+      <text x="44" y="240" font-size="10.5" fill="#57564E">Published catalog with save counts and average ratings</text>
+      <text x="44" y="258" font-size="10.5" fill="#57564E">Designer flow: brand, artwork upload, review status, revisions</text>
+      <text x="44" y="276" font-size="10.5" fill="#57564E">Try-on: 3D viewer or camera, size, print-fit adjustments</text>
+
+      <line x1="44" y1="292" x2="576" y2="292" stroke="#E4DFD3" stroke-width="1.5"/>
+      <text x="44" y="312" font-size="10" fill="#5E5D55">State: ClosetStore + SessionStore   <tspan fill="#B46750" font-weight="600">|</tspan>   Data: ClosetXRepository → Supabase</text>
+    </g>
+
+    <!-- Try-on runtime -->
+    <g>
+      <rect x="640" y="130" width="304" height="200" rx="18" fill="#F7F5F0" stroke="#D8D2C4"/>
+      <g clip-path="url(#clipTryon)"><rect x="640" y="130" width="304" height="8" fill="#26251F"/></g>
+      <text x="664" y="160" font-size="16.5" font-weight="750" fill="#26251F">Try-on runtime</text>
+      <text x="664" y="178" font-size="10.5" fill="#5E5D55">three.js + MediaPipe, bundled locally</text>
+      <line x1="664" y1="190" x2="920" y2="190" stroke="#E4DFD3" stroke-width="1.5"/>
+
+      <rect x="664" y="202" width="112" height="28" rx="14" fill="#E9E5DA"/>
+      <text x="720" y="221" font-size="10.5" font-weight="600" fill="#3E3D36" text-anchor="middle">3D view</text>
+      <rect x="786" y="202" width="112" height="28" rx="14" fill="#E9E5DA"/>
+      <text x="842" y="221" font-size="10.5" font-weight="600" fill="#3E3D36" text-anchor="middle">Camera</text>
+
+      <text x="664" y="252" font-size="10" fill="#3E3D36">• 3D viewer: GLB shirt + front/back art</text>
+      <text x="664" y="270" font-size="10" fill="#3E3D36">• Camera: body tracking + overlay</text>
+      <text x="664" y="288" font-size="10" fill="#3E3D36">• Scale/offset per print, colour, size</text>
+      <line x1="664" y1="298" x2="920" y2="298" stroke="#E4DFD3" stroke-width="1.5"/>
+      <text x="664" y="320" font-size="9.5" fill="#6B6A62">Web: iframe · Android: WebView · postMessage</text>
+    </g>
+
+    <!-- App -> Supabase -->
+    <line x1="316" y1="330" x2="316" y2="382" stroke="#D9836B" stroke-width="2" marker-end="url(#arrowAccent)"/>
+    <text x="328" y="370" font-size="9.5" fill="#D9A897">REST · Realtime · Storage</text>
+
+    <!-- Supabase -> Try-on (assets flow back) -->
+    <line x1="792" y1="390" x2="792" y2="344" stroke="#9A9486" stroke-width="1.8" marker-end="url(#arrow)"/>
+    <text x="780" y="372" font-size="9.5" fill="#A8A294" text-anchor="end">artwork + GLB</text>
+
+    <!-- Supabase -->
+    <g>
+      <rect x="16" y="390" width="928" height="340" rx="20" fill="#2E2C26" stroke="#6B5148" stroke-width="1.2"/>
+      <text x="44" y="420" font-size="9.5" font-weight="700" fill="#D9836B" letter-spacing="0.18em">BACKEND</text>
+      <text x="44" y="446" font-size="22" font-weight="750" fill="#F7F5F0" letter-spacing="-0.02em">Supabase</text>
+      <text x="44" y="466" font-size="11" fill="#BFB9AA">Postgres + RLS · Auth · Storage · Realtime · Edge Functions</text>
+      <line x1="44" y1="478" x2="916" y2="478" stroke="#4A463C" stroke-width="1.5"/>
+
+      <!-- Module 1 -->
+      <g>
+        <rect x="40" y="492" width="208" height="140" rx="12" fill="#38352D" stroke="#4A463C"/>
+        <text x="58" y="532" font-size="12.5" font-weight="700" fill="#F7F5F0">Auth &amp; security</text>
+        <text x="58" y="554" font-size="9.8" fill="#BFB9AA">Email + Google sign-in</text>
+        <text x="58" y="572" font-size="9.8" fill="#BFB9AA">Login lockout + reset tokens</text>
+        <text x="58" y="590" font-size="9.8" fill="#BFB9AA">Roles: shopper / designer / admin</text>
+        <text x="58" y="612" font-size="9.2" fill="#9A9486">Edge Functions guard sensitive actions</text>
+      </g>
+
+      <!-- Module 2 -->
+      <g>
+        <rect x="258" y="492" width="208" height="140" rx="12" fill="#38352D" stroke="#4A463C"/>
+        <text x="276" y="532" font-size="12.5" font-weight="700" fill="#F7F5F0">Postgres + RLS</text>
+        <text x="276" y="554" font-size="9.8" fill="#BFB9AA">Profiles, brands, designs</text>
+        <text x="276" y="572" font-size="9.8" fill="#BFB9AA">Reviews, saves, feedback</text>
+        <text x="276" y="590" font-size="9.8" fill="#BFB9AA">Conversations + messages</text>
+        <text x="276" y="612" font-size="9.2" fill="#9A9486">Policies scope rows to the signed-in user</text>
+      </g>
+
+      <!-- Module 3 -->
+      <g>
+        <rect x="476" y="492" width="208" height="140" rx="12" fill="#38352D" stroke="#4A463C"/>
+        <text x="494" y="532" font-size="12.5" font-weight="700" fill="#F7F5F0">Storage</text>
+        <text x="494" y="554" font-size="9.8" fill="#BFB9AA">design-images bucket</text>
+        <text x="494" y="572" font-size="9.8" fill="#BFB9AA">One folder per designer</text>
+        <text x="494" y="590" font-size="9.8" fill="#BFB9AA">10 MB · PNG / JPEG / WebP</text>
+        <text x="494" y="612" font-size="9.2" fill="#9A9486">Public read; owner-only write</text>
+      </g>
+
+      <!-- Module 4 -->
+      <g>
+        <rect x="694" y="492" width="208" height="140" rx="12" fill="#38352D" stroke="#4A463C"/>
+        <text x="712" y="532" font-size="12.5" font-weight="700" fill="#F7F5F0">Realtime · RPC · Functions</text>
+        <text x="712" y="554" font-size="9.8" fill="#BFB9AA">Live catalog changes</text>
+        <text x="712" y="572" font-size="9.8" fill="#BFB9AA">Save counts + review ratings</text>
+        <text x="712" y="590" font-size="9.8" fill="#BFB9AA">Admin review + account security</text>
+        <text x="712" y="612" font-size="9.2" fill="#9A9486">Server-side notifications for designers</text>
+      </g>
+
+      <!-- Data strip -->
+      <rect x="40" y="644" width="862" height="70" rx="10" fill="#26241F" stroke="#3E3B33"/>
+      <text x="58" y="674" font-size="9" font-weight="700" fill="#D9836B" letter-spacing="0.14em">DATA</text>
+      <text x="112" y="672" font-size="10.2" fill="#D7D2C5">profiles · brands · designs · design_reviews · saved_designs · feedback</text>
+      <text x="112" y="690" font-size="10.2" fill="#D7D2C5">conversations · messages · design_questions · guest_inquiries · notifications</text>
+      <text x="112" y="706" font-size="9.4" fill="#9A9486">Security tables: lockout state, reset tokens, admin notifications, audit log</text>
+    </g>
+
+    <!-- Supabase -> admin -->
+    <line x1="200" y1="730" x2="200" y2="754" stroke="#9A9486" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="210" y="746" font-size="9.5" fill="#A8A294">admin queries</text>
+
+    <!-- Supabase -> unity -->
+    <line x1="700" y1="730" x2="700" y2="754" stroke="#6E6A5E" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+    <text x="710" y="746" font-size="9.5" fill="#8C877A">standalone</text>
+
+    <!-- Admin dashboard -->
+    <g>
+      <rect x="16" y="760" width="440" height="140" rx="16" fill="#2A2822" stroke="#4A463C"/>
+      <g clip-path="url(#clipAdmin)"><rect x="16" y="760" width="440" height="6" fill="#93AEBB"/></g>
+      <text x="42" y="794" font-size="16" font-weight="750" fill="#F7F5F0">Admin dashboard</text>
+      <text x="42" y="814" font-size="10.5" fill="#BFB9AA">HTML/JS · Supabase client · separate deployment</text>
+      <text x="42" y="834" font-size="10" fill="#BFB9AA">Design + designer reviews · applications</text>
+      <text x="42" y="852" font-size="10" fill="#BFB9AA">Account lockouts · audit log · charts</text>
+      <text x="42" y="874" font-size="9.2" fill="#9A9486">Writes and moderation actions run through Supabase</text>
+    </g>
+
+    <!-- Unity MVP -->
+    <g>
+      <rect x="480" y="760" width="464" height="140" rx="16" fill="#26241F" stroke="#6E6A5E" stroke-width="1.5" stroke-dasharray="7 5"/>
+      <text x="506" y="794" font-size="16" font-weight="750" fill="#F7F5F0">Unity AR MVP</text>
+      <text x="506" y="814" font-size="10.5" fill="#BFB9AA">AR Foundation · ARCore · separate scaffold</text>
+      <text x="506" y="834" font-size="10" fill="#BFB9AA">Body tracking anchors + garment overlay</text>
+      <text x="506" y="852" font-size="10" fill="#BFB9AA">Garment metadata store + simple selection UI</text>
+      <text x="506" y="874" font-size="9.2" fill="#9A9486">Not wired to the production app or Supabase</text>
+    </g>
+  </svg>

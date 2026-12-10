@@ -5,6 +5,9 @@ published T-shirt designs, view them on a 3D shirt, and try them on with their
 camera. Designers sign in, create their brand, and upload front and back
 artwork for each shirt.
 
+> **AI agents:** start with `AGENT-GUIDE.md` for a repo map, commands, and
+> guardrails. This README remains the authoritative setup/deploy reference.
+
 ## Run the app
 
 1. Install the Flutter SDK.

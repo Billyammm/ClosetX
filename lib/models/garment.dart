@@ -120,14 +120,18 @@ class Garment {
 
   String get frontArtworkUrl => frontImageUrl ?? imageUrl;
 
-  String get modelFileName => switch (garmentTemplate) {
-    'crop_top' => 'crop_top.glb',
-    'blouse' => 'blouse.glb',
-    'dress' => 'dress.glb',
-    'skirt' => 'skirt.glb',
-    'hoodie' => 'hoodie.glb',
-    _ => 'shirt.glb',
-  };
+  /// Resolves the 3D `.glb` file name for a saved [garmentTemplate].
+  static String modelFileNameForTemplate(String garmentTemplate) =>
+      switch (garmentTemplate) {
+        'crop_top' => 'crop_top.glb',
+        'blouse' => 'blouse.glb',
+        'dress' => 'dress.glb',
+        'skirt' => 'skirt.glb',
+        'hoodie' => 'hoodie.glb',
+        _ => 'shirt.glb',
+      };
+
+  String get modelFileName => modelFileNameForTemplate(garmentTemplate);
 
   bool get hasDesignerLinks =>
       (instagramUrl?.isNotEmpty ?? false) ||
@@ -159,3 +163,45 @@ String formatPeso(int amount) {
 
 double? _sizeNumber(Object? value) =>
     value is num ? value.toDouble() : double.tryParse('$value');
+
+/// A 3D garment model option available in the designer studio.
+class GarmentModelOption {
+  const GarmentModelOption({
+    required this.template,
+    required this.label,
+    required this.description,
+    required this.fileName,
+    required this.defaultCategory,
+  });
+
+  final String template;
+  final String label;
+  final String description;
+  final String fileName;
+  final String defaultCategory;
+}
+
+/// Bundled 3D garment models designers can choose from when creating designs.
+const availableGarmentModels = <GarmentModelOption>[
+  GarmentModelOption(
+    template: 'tshirt',
+    label: 'T-Shirt',
+    description: 'Classic short-sleeve crew-neck tee',
+    fileName: 'shirt.glb',
+    defaultCategory: 'T-Shirts',
+  ),
+  GarmentModelOption(
+    template: 'crop_top',
+    label: 'Crop Top',
+    description: 'Cropped torso fit above the waist',
+    fileName: 'crop_top.glb',
+    defaultCategory: 'Crop Tops',
+  ),
+];
+
+GarmentModelOption garmentModelForTemplate(String template) {
+  for (final option in availableGarmentModels) {
+    if (option.template == template) return option;
+  }
+  return availableGarmentModels.first;
+}

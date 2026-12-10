@@ -63,8 +63,19 @@ const POSE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
 
 // Print panels cover the torso only; the surrounding garment remains fabric.
-const FRONT_PRINT_BOX = { x0: -0.20, x1: 0.20, y0: 0.95, y1: 1.45 };
-const BACK_PRINT_BOX = { x0: -0.20, x1: 0.20, y0: 0.95, y1: 1.45 };
+const GARMENTS = {
+  'shirt.glb': {
+    front: { x0: -0.20, x1: 0.20, y0: 0.95, y1: 1.45 },
+    back:  { x0: -0.20, x1: 0.20, y0: 0.95, y1: 1.45 },
+    viewY: 1.21,
+  },
+  'crop_top.glb': {
+    front: { x0: -0.13, x1: 0.17, y0: 0.50, y1: 0.80 },
+    back:  { x0: -0.13, x1: 0.17, y0: 0.50, y1: 0.80 },
+    viewY: 0.72,
+  },
+};
+let activeGarment = GARMENTS['shirt.glb'];
 const DEFAULT_UNMATCHED_COLOR = '#F2F2F2'; // Legacy database default for an unmatched design.
 
 const params = new URLSearchParams(location.search);
@@ -274,7 +285,7 @@ const printTextures = {
 };
 
 function applyPrintTexture(side, state, texture, adjustment) {
-  const box = side === 'front' ? FRONT_PRINT_BOX : BACK_PRINT_BOX;
+  const box = side === 'front' ? activeGarment.front : activeGarment.back;
   const textureKey = side === 'front' ? 'uFront' : 'uBack';
   const rectKey = side === 'front' ? 'uFrontRect' : 'uBackRect';
   const hasKey = side === 'front' ? 'uHasFront' : 'uHasBack';
@@ -520,6 +531,7 @@ function loadGarmentModel(fileName) {
   requestedModelFileName = selectedFile;
   const generation = ++modelLoadGeneration;
   activeModelFileName = selectedFile;
+  activeGarment = GARMENTS[selectedFile] ?? GARMENTS['shirt.glb'];
   garmentLoader.load(
     new URL(selectedFile, import.meta.url).href,
     async (gltf) => {
@@ -568,6 +580,16 @@ function loadGarmentModel(fileName) {
 
   shirtRoot.add(model);
   shirtModel = model;
+  for (const side of ['front', 'back']) {
+    const state = printTextures[side];
+    if (state.texture) applyPrintTexture(side, state, state.texture, state.adjustment);
+  }
+  if (controls) {
+    const dy = activeGarment.viewY - controls.target.y;
+    controls.target.y += dy;
+    camera.position.y += dy;
+    controls.update();
+  }
   shirtRoot.updateMatrixWorld(true);
 
   // Rest pose of every bone, plus the axis each limb bone should aim along.

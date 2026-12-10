@@ -173,4 +173,22 @@ void main() {
       expect(script, contains('"color":"#123ABC"'));
     },
   );
+
+  test('crop top garment template resolves to crop_top.glb in try-on URL', () {
+    const cropTop = Garment(
+      id: 'supabase:crop-top-id',
+      name: 'Studio crop top',
+      designer: 'ClosetX Designer',
+      price: 500,
+      category: 'Crop Tops',
+      imageUrl: 'https://example.com/thumbnail.png',
+      color: Colors.white,
+      impact: 'Ready for 3D try-on',
+      description: 'A designer crop top.',
+      garmentTemplate: 'crop_top',
+    );
+
+    final uri = Uri.parse(tryOnPageUrlFor(cropTop, TryOnMode.viewer3d));
+    expect(uri.queryParameters['model'], 'crop_top.glb');
+  });
 }

@@ -1390,6 +1390,18 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   PrintFitAdjustment get _previewBackAdjustment =>
       _adjustedSide == 'back' ? _draftAdjustment : _backAdjustment;
 
+  void _selectGarmentTemplate(String template) {
+    final previousModel = garmentModelForTemplate(_garmentTemplate);
+    final nextModel = garmentModelForTemplate(template);
+    if (nextModel.template == _garmentTemplate) return;
+    setState(() {
+      _garmentTemplate = nextModel.template;
+      if (_category == previousModel.defaultCategory) {
+        _category = nextModel.defaultCategory;
+      }
+    });
+  }
+
   void _setShirtColor(String value) {
     final normalized = value.trim().toUpperCase();
     if (!RegExp(r'^#[0-9A-F]{6}$').hasMatch(normalized)) {
@@ -1449,7 +1461,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Custom shirt colour'),
+          title: const Text('Custom garment colour'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1538,6 +1550,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final selectedModel = garmentModelForTemplate(_garmentTemplate);
     return Scaffold(
       appBar: AppBar(title: const Text('Upload a design')),
       body: Form(
@@ -1545,11 +1558,80 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
           children: [
-            Text('Your shirt,\nin 3D.', style: headingStyle(29)),
+            Text('Your garment,\nin 3D.', style: headingStyle(29)),
             const SizedBox(height: 8),
             const Text(
-              'Add a product photo for the shop, then the front and back artwork for the 3D shirt.',
+              'Choose a 3D model, add a product photo for the shop, then upload the front and back artwork.',
               style: TextStyle(color: muted, fontSize: 13, height: 1.5),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              '3D garment model',
+              style: TextStyle(
+                color: ink,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Choose the type of 3D model to upload and build your design on.',
+              style: TextStyle(color: muted, fontSize: 12, height: 1.45),
+            ),
+            const SizedBox(height: 10),
+            InputDecorator(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.checkroom_outlined),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  key: const ValueKey('garment_model_menu'),
+                  value: selectedModel.template,
+                  isExpanded: true,
+                  isDense: true,
+                  items: [
+                    for (final model in availableGarmentModels)
+                      DropdownMenuItem(
+                        value: model.template,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              model.label,
+                              style: const TextStyle(
+                                color: ink,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              model.description,
+                              style: const TextStyle(color: muted, fontSize: 11),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  selectedItemBuilder: (context) => [
+                    for (final model in availableGarmentModels)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          model.label,
+                          style: const TextStyle(
+                            color: ink,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) _selectGarmentTemplate(value);
+                  },
+                ),
+              ),
             ),
             const SizedBox(height: 18),
             const Text(
@@ -1562,7 +1644,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'The thumbnail shoppers see in the featured list, e.g. a photo of the finished shirt.',
+              'The thumbnail shoppers see in the featured list, e.g. a photo of the finished garment.',
               style: TextStyle(color: muted, fontSize: 12, height: 1.45),
             ),
             const SizedBox(height: 10),
@@ -1579,9 +1661,9 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
               ),
             ),
             const SizedBox(height: 18),
-            const Text(
-              'Shirt artwork',
-              style: TextStyle(
+            Text(
+              '${selectedModel.label} artwork',
+              style: const TextStyle(
                 color: ink,
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
@@ -1589,7 +1671,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'Remove the background from your design before uploading. Transparent PNGs print cleanest on the shirt.',
+              'Remove the background from your design before uploading. Transparent PNGs print cleanest on the 3D model.',
               style: TextStyle(color: muted, fontSize: 12, height: 1.45),
             ),
             const SizedBox(height: 10),
@@ -1624,7 +1706,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Artwork fills the shirt from neckline to hem and across the sleeves. Adjust it and the 3D preview updates as you move the sliders.',
+                'Artwork prints across the front and back of the 3D model. Adjust it and the 3D preview updates as you move the sliders.',
                 style: TextStyle(color: muted, fontSize: 12, height: 1.45),
               ),
               const SizedBox(height: 8),
@@ -1678,13 +1760,13 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   onPressed: _resetAdjustment,
-                  child: const Text('Fit to whole shirt'),
+                  child: const Text('Fit to whole model'),
                 ),
               ),
             ],
             const SizedBox(height: 18),
             const Text(
-              'Shirt colour',
+              'Garment colour',
               style: TextStyle(
                 color: ink,
                 fontSize: 14,
@@ -1699,7 +1781,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                 for (final MapEntry(key: hex, value: color)
                     in _shirtColors.entries)
                   Semantics(
-                    label: 'Shirt colour $hex',
+                    label: 'Garment colour $hex',
                     selected: _shirtColor == hex,
                     button: true,
                     child: InkWell(
@@ -1726,7 +1808,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
               child: TextButton.icon(
                 onPressed: _matchShirtColorToArtwork,
                 icon: const Icon(Icons.auto_awesome_rounded),
-                label: const Text('Match shirt to artwork'),
+                label: const Text('Match colour to artwork'),
               ),
             ),
             const SizedBox(height: 12),
@@ -1746,7 +1828,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                 ),
                 const SizedBox(width: 10),
                 IconButton.filledTonal(
-                  tooltip: 'Choose a custom shirt colour',
+                  tooltip: 'Choose a custom garment colour',
                   onPressed: _openColorPicker,
                   icon: const Icon(Icons.colorize_rounded),
                   style: IconButton.styleFrom(
@@ -1766,18 +1848,107 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'The shirt colour follows the artwork automatically. Transparent pixels are ignored; a custom colour can be selected.',
+              'The garment colour follows the artwork automatically. Transparent pixels are ignored; a custom colour can be selected.',
               style: TextStyle(color: muted, fontSize: 11),
             ),
             if (isTryOnSupported) ...[
               const SizedBox(height: 18),
-              const Text(
-                '3D preview',
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '3D preview',
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    key: const ValueKey('preview_model_menu'),
+                    tooltip: 'Choose 3D model',
+                    initialValue: selectedModel.template,
+                    onSelected: _selectGarmentTemplate,
+                    itemBuilder: (context) => [
+                      for (final model in availableGarmentModels)
+                        PopupMenuItem<String>(
+                          value: model.template,
+                          child: Row(
+                            children: [
+                              Icon(
+                                model.template == selectedModel.template
+                                    ? Icons.check_rounded
+                                    : Icons.checkroom_outlined,
+                                size: 18,
+                                color: model.template == selectedModel.template
+                                    ? accent
+                                    : muted,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      model.label,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      model.description,
+                                      style: const TextStyle(
+                                        color: muted,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: line),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.view_in_ar_outlined,
+                            size: 16,
+                            color: ink,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            selectedModel.label,
+                            style: const TextStyle(
+                              color: ink,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               ClipRRect(
@@ -1788,14 +1959,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                     src: tryOnPageUrl(
                       mode: TryOnMode.viewer3d,
                       autoRotate: false,
-                      modelFileName: switch (_garmentTemplate) {
-                        'crop_top' => 'crop_top.glb',
-                        'blouse' => 'blouse.glb',
-                        'dress' => 'dress.glb',
-                        'skirt' => 'skirt.glb',
-                        'hoodie' => 'hoodie.glb',
-                        _ => 'shirt.glb',
-                      },
+                      modelFileName: selectedModel.fileName,
                       patternMode: _patternMode,
                       frontImageUrl:
                           _frontPreviewUrl ??
@@ -1850,6 +2014,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
+              key: ValueKey('category-$_category'),
               initialValue: _category,
               decoration: const InputDecoration(labelText: 'Category'),
               items: [
@@ -1870,23 +2035,6 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
               ],
               onChanged: (value) =>
                   setState(() => _genderTarget = value ?? _genderTarget),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _garmentTemplate,
-              decoration: const InputDecoration(
-                labelText: '3D garment template',
-              ),
-              items: const [
-                DropdownMenuItem(value: 'tshirt', child: Text('T-Shirt')),
-                DropdownMenuItem(value: 'crop_top', child: Text('Crop Top')),
-                DropdownMenuItem(value: 'blouse', child: Text('Blouse')),
-                DropdownMenuItem(value: 'dress', child: Text('Dress')),
-                DropdownMenuItem(value: 'skirt', child: Text('Skirt')),
-                DropdownMenuItem(value: 'hoodie', child: Text('Hoodie')),
-              ],
-              onChanged: (value) =>
-                  setState(() => _garmentTemplate = value ?? _garmentTemplate),
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
