@@ -10,7 +10,7 @@ Open work, plus the latest finished work that is not yet committed or verified.
 
 ## Session summary (2026-12-10)
 
-One long session built brand follows, guest and shopper chat with designers, and a round of navigation and profile polish. **Committed on branch `feat/brand-follows-chat` (6574bc6), not pushed or merged to `main`.** `flutter analyze` is clean and all 56 tests pass. The owner reports all eight new migrations applied on the live project; we did not check that ourselves. None of it has been tried on a device. The owner was testing manually: phone (TECNO LJ6) as shopper/guest, Chrome as designer.
+One long session built brand follows, guest and shopper chat with designers, and a round of navigation and profile polish. **Merged to `main` and pushed; web deployed; APK released as `v1.1.3` (GitHub Release).** `flutter analyze` is clean and all 56 tests pass. The owner reports all eight new migrations applied on the live project; we did not check that ourselves. None of it has been tried on a device. The owner was testing manually: phone (TECNO LJ6) as shopper/guest, Chrome as designer.
 
 ### Brands
 
