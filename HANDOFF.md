@@ -2,6 +2,15 @@
 
 Open work, plus the latest finished work that is not yet committed or verified.
 
+## Google sign-in restored (2026-12-11, not committed)
+
+- "Continue with Google" button is back on `LoginScreen` (`lib/screens/account_screens.dart`), under Log in, hidden on forgot/reset password. It calls the existing `SessionStore.signInWithGoogle()`; first-time Google users still get `GoogleRoleSetupScreen`.
+- A pushed sign-in screen (save prompts) closes itself when the Google session arrives. The root screen is swapped by `app.dart`.
+- It was removed in `8cdea50` (no reason given). `test/widget_test.dart` now expects the button; taps there use `ensureVisible` because the button pushes the guest link below the test viewport.
+- `flutter analyze` clean, all 56 tests pass. **Not tried on a device yet.** Google provider + OAuth web client were set up by the owner on 2026-12-11.
+- **New web address:** `https://closetxapp.vercel.app` (added in Vercel alongside the old `web-hazel-theta-87.vercel.app`). Code, CI and README now use it. Remove the old domain only after Supabase Site/Redirect URLs and the Google client's JavaScript origins are switched and a deploy works.
+- **Testing Google locally:** web Google returns to `CLOSETX_WEB_URL` (production by default), and PKCE fails across origins ("Code verifier could not be found"). Run with `--dart-define=CLOSETX_WEB_URL=http://localhost:5174` and add `http://localhost:5174` to Supabase Redirect URLs.
+
 ## Tooling (2026-12-10)
 
 - Added Anthropic's official `pdf` and `doc-coauthoring` skills (from `github.com/anthropics/skills`) to `.claude/skills/`. They are not committed yet, like the rest of `.claude/skills/`.

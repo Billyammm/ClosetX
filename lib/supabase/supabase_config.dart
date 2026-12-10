@@ -4,7 +4,7 @@ const _projectUrl = String.fromEnvironment('SUPABASE_URL');
 const _anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 const closetxWebUrl = String.fromEnvironment(
   'CLOSETX_WEB_URL',
-  defaultValue: 'https://web-hazel-theta-87.vercel.app',
+  defaultValue: 'https://closetxapp.vercel.app',
 );
 
 /// Public storage bucket that holds designers' front/back artwork.

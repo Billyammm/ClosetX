@@ -11,12 +11,12 @@ void main() {
     if (isSupabaseConfigured) await initializeSupabase();
   });
 
-  testWidgets('sign in uses email and password without Google option', (
+  testWidgets('sign in offers email/password and Google', (
     tester,
   ) async {
     await tester.pumpWidget(const ClosetXApp());
 
-    expect(find.text('Continue with Google'), findsNothing);
+    expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.text('Email address'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
   });
@@ -26,6 +26,7 @@ void main() {
   ) async {
     await tester.pumpWidget(const ClosetXApp());
 
+    await tester.ensureVisible(find.text('New to ClosetX? Create an account'));
     await tester.tap(find.text('New to ClosetX? Create an account'));
     await tester.pumpAndSettle();
     expect(find.text('How will you use ClosetX?'), findsOneWidget);
@@ -41,6 +42,7 @@ void main() {
 
     await tester.tap(find.text('Already have an account? Sign in'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('New to ClosetX? Create an account'));
     await tester.tap(find.text('New to ClosetX? Create an account'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Shopper'));
@@ -63,6 +65,7 @@ void main() {
 
   testWidgets('ClosetX showroom and navigation render', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
+    await tester.ensureVisible(find.text('Continue browsing as a guest'));
     await tester.tap(find.text('Continue browsing as a guest'));
     await tester.pumpAndSettle();
 
@@ -93,6 +96,7 @@ void main() {
 
   testWidgets('saved tab shows an empty state initially', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
+    await tester.ensureVisible(find.text('Continue browsing as a guest'));
     await tester.tap(find.text('Continue browsing as a guest'));
     await tester.pumpAndSettle();
 
@@ -108,6 +112,7 @@ void main() {
 
   testWidgets('swiping moves between tabs and updates the bar', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
+    await tester.ensureVisible(find.text('Continue browsing as a guest'));
     await tester.tap(find.text('Continue browsing as a guest'));
     await tester.pumpAndSettle();
 
@@ -127,6 +132,7 @@ void main() {
 
   testWidgets('Saved pieces in Profile opens the Saved tab', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
+    await tester.ensureVisible(find.text('Continue browsing as a guest'));
     await tester.tap(find.text('Continue browsing as a guest'));
     await tester.pumpAndSettle();
 

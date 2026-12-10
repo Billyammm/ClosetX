@@ -188,6 +188,8 @@ class _LoginScreenState extends State<LoginScreen> {
   int _lockRemaining = 0;
   Timer? _lockTimer;
   AccountRole _role = AccountRole.shopper;
+  SessionStore? _session;
+  bool _awaitingGoogle = false;
 
   @override
   void initState() {
@@ -198,7 +200,36 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _session?.removeListener(_onSessionChanged);
+    _session = SessionScope.of(context)..addListener(_onSessionChanged);
+  }
+
+  // Google returns via deep link, so close a pushed sign-in screen here;
+  // the root one is swapped out by app.dart (incl. Google role setup).
+  void _onSessionChanged() {
+    if (!_awaitingGoogle || !_session!.isSignedIn || !mounted) return;
+    _awaitingGoogle = false;
+    if (!(ModalRoute.of(context)?.isFirst ?? true)) widget.onContinue();
+  }
+
+  Future<void> _signInWithGoogle() async {
+    setState(() => _isBusy = true);
+    try {
+      _awaitingGoogle = true;
+      await _session!.signInWithGoogle();
+    } catch (error) {
+      _awaitingGoogle = false;
+      if (mounted) _showMessage(context, _friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  @override
   void dispose() {
+    _session?.removeListener(_onSessionChanged);
     _lockTimer?.cancel();
     _nameController.dispose();
     _emailController.dispose();
@@ -395,6 +426,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                   : 'Log in',
                             ),
                     ),
+                    if (!_isForgotPassword && !_isResetPassword) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _isBusy ? null : _signInWithGoogle,
+                        icon: const Icon(Icons.g_mobiledata, size: 28),
+                        label: const Text('Continue with Google'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: ink,
+                          minimumSize: const Size(0, 52),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     TextButton(
                       onPressed: _isBusy

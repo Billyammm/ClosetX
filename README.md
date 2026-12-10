@@ -152,9 +152,9 @@ notifications when prompted.
    Git. Never put a `service_role` secret in the app.
 2. In **Authentication → URL Configuration**, add every URL used by the app to
    the redirect URLs, and set the **Site URL** to
-   `https://web-hazel-theta-87.vercel.app`:
+   `https://closetxapp.vercel.app`:
 
-   - `https://web-hazel-theta-87.vercel.app` for the deployed web app
+   - `https://closetxapp.vercel.app` for the deployed web app
    - The URL you run the web app on (for example `http://localhost:5000`)
    - `closetx://login-callback/` for Android and iOS Google sign-in
 

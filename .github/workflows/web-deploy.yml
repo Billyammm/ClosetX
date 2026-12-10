@@ -51,7 +51,7 @@ jobs:
             --build-number="$GITHUB_RUN_NUMBER" \
             --dart-define="SUPABASE_URL=$SUPABASE_URL" \
             --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
-            --dart-define="CLOSETX_WEB_URL=https://web-hazel-theta-87.vercel.app"
+            --dart-define="CLOSETX_WEB_URL=https://closetxapp.vercel.app"
 
       - name: Deploy to Vercel
         env:
