@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/garment.dart';
 import '../state/closet_store.dart';
 import '../theme.dart';
+import '../utils/network.dart';
+import 'skeletons.dart';
 
 class FashionImage extends StatelessWidget {
   const FashionImage({
@@ -19,6 +21,10 @@ class FashionImage extends StatelessWidget {
     return Image.network(
       imageUrl,
       fit: BoxFit.cover,
+      frameBuilder: (context, child, frame, wasSynchronous) =>
+          wasSynchronous || frame != null
+          ? child
+          : const Shimmer(child: Bone(radius: 0)),
       errorBuilder: (context, error, stackTrace) => Container(
         color: background,
         alignment: Alignment.center,
@@ -270,17 +276,80 @@ class GarmentCard extends StatelessWidget {
   }
 }
 
+/// The shared "could not load" view: friendly text and a Retry button.
+class ErrorState extends StatelessWidget {
+  const ErrorState({
+    required this.title,
+    required this.error,
+    required this.onRetry,
+    super.key,
+  });
+
+  final String title;
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => EmptyState(
+    icon: Icons.cloud_off_outlined,
+    title: title,
+    message: friendlyNetworkError(error),
+    onRetry: onRetry,
+  );
+}
+
+/// A [StreamBuilder] that holds its stream across rebuilds and can retry it.
+class RetryStreamBuilder<T> extends StatefulWidget {
+  const RetryStreamBuilder({
+    required this.create,
+    required this.builder,
+    required this.errorTitle,
+    this.loading = const ListSkeleton(),
+    super.key,
+  });
+
+  final Stream<T> Function() create;
+  final Widget Function(BuildContext context, T data) builder;
+  final String errorTitle;
+  final Widget loading;
+
+  @override
+  State<RetryStreamBuilder<T>> createState() => _RetryStreamBuilderState<T>();
+}
+
+class _RetryStreamBuilderState<T> extends State<RetryStreamBuilder<T>> {
+  late Stream<T> _stream = widget.create();
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<T>(
+    stream: _stream,
+    builder: (context, snapshot) {
+      final data = snapshot.data;
+      if (snapshot.hasError) {
+        return ErrorState(
+          title: widget.errorTitle,
+          error: snapshot.error!,
+          onRetry: () => setState(() => _stream = widget.create()),
+        );
+      }
+      return data == null ? widget.loading : widget.builder(context, data);
+    },
+  );
+}
+
 class EmptyState extends StatelessWidget {
   const EmptyState({
     required this.icon,
     required this.title,
     required this.message,
+    this.onRetry,
     super.key,
   });
 
   final IconData icon;
   final String title;
   final String message;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -299,6 +368,14 @@ class EmptyState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
             ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Retry'),
+              ),
+            ],
           ],
         ),
       ),

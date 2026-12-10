@@ -10,6 +10,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../models/garment.dart';
 import '../theme.dart';
+import 'skeletons.dart';
 
 bool get isTryOnSupported => Platform.isAndroid;
 
@@ -304,7 +305,7 @@ window.postMessage(${jsonEncode({
           return _TryOnError(message: snapshot.error.toString());
         }
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+          return const Shimmer(child: SizedBox.expand(child: Bone(radius: 0)));
         }
         if (_loadError != null) {
           return _TryOnError(

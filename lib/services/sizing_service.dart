@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/account.dart';
 import '../models/garment.dart';
 import '../supabase/supabase_config.dart';
+import '../utils/network.dart';
 
 class SizeRecommendation {
   const SizeRecommendation({required this.size, required this.fitMatchPercent});
@@ -22,11 +23,13 @@ class SizingService {
       if (client == null) {
         throw StateError('Supabase has not been configured.');
       }
-      final row = await client
-          .from('profiles')
-          .select('fit_profile')
-          .eq('id', userId)
-          .maybeSingle();
+      final row = await retryTransient(
+        () => client
+            .from('profiles')
+            .select('fit_profile')
+            .eq('id', userId)
+            .maybeSingle(),
+      );
       final value = row?['fit_profile'];
       if (value == null) return null;
       if (value is! Map) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:closetx/state/closet_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +24,22 @@ void main() {
 
     store.toggleSaved(garment);
     expect(store.savedGarments, isEmpty);
+  });
+
+  test('a failed save shows at once, then reverts', () async {
+    final store = ClosetStore(garments: testGarments);
+    final garment = testGarments.first;
+    final server = Completer<void>();
+
+    final save = store.toggleSavedOptimistic(garment, (_) => server.future);
+    expect(store.isSaved(garment), isTrue);
+    // A second tap while the first is pending changes nothing.
+    await store.toggleSavedOptimistic(garment, (_) async => fail('sent twice'));
+    expect(store.isSaved(garment), isTrue);
+
+    server.completeError(StateError('offline'));
+    await expectLater(save, throwsStateError);
+    expect(store.isSaved(garment), isFalse);
   });
 
   test('saved ids can be replaced after loading shopper saves', () {

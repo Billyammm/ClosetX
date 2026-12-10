@@ -8,8 +8,10 @@ import '../services/sizing_service.dart';
 import '../state/closet_store.dart';
 import '../state/session_store.dart';
 import '../theme.dart';
+import '../utils/network.dart';
 import '../widgets/fit_profile_editor.dart';
 import '../widgets/closet_widgets.dart';
+import '../widgets/skeletons.dart';
 import '../widgets/tryon_view.dart';
 import 'account_screens.dart';
 import 'messaging_screens.dart';
@@ -107,7 +109,13 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
           Expanded(
-            child: garments.isEmpty
+            child: store.garments.isEmpty && store.catalogError != null
+                ? ErrorState(
+                    title: 'Could not load designs',
+                    error: store.catalogError!,
+                    onRetry: () => refreshCatalog(context),
+                  )
+                : garments.isEmpty
                 ? const EmptyState(
                     icon: Icons.search_off_rounded,
                     title: 'No pieces found',
@@ -166,6 +174,16 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   final _sizingService = SizingService();
   List<DesignReview> _reviews = const [];
   bool _reviewsLoading = false;
+  Object? _reviewsError;
+
+  // Input kept after a failed send, so reopening the form restores it.
+  FitProfile? _unsavedFitProfile;
+  (String, String)? _questionDraft;
+  (int, String)? _reviewDraft;
+
+  void _showError(Object error) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(friendlyNetworkError(error))));
 
   @override
   void didChangeDependencies() {
@@ -184,11 +202,13 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       );
       if (mounted) setState(() => _fitProfile = profile);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not load your fit profile: $error')),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(friendlyNetworkError(error)),
+          action: SnackBarAction(label: 'Retry', onPressed: _loadFitProfile),
+        ),
+      );
     }
   }
 
@@ -201,18 +221,18 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final profile = await showModalBottomSheet<FitProfile>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => FitProfileEditorSheet(initialProfile: _fitProfile),
+      builder: (_) => FitProfileEditorSheet(
+        initialProfile: _unsavedFitProfile ?? _fitProfile,
+      ),
     );
     if (profile == null) return;
+    _unsavedFitProfile = profile;
     try {
       await _sizingService.saveFitProfile(profile, userId: _fitProfileUserId);
+      _unsavedFitProfile = null;
       if (mounted) setState(() => _fitProfile = profile);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save your fit profile: $error')),
-        );
-      }
+      if (mounted) _showError(error);
     }
   }
 
@@ -262,17 +282,13 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         ),
       );
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open a designer chat: $error')),
-        );
-      }
+      if (mounted) _showError(error);
     }
   }
 
   Future<void> _askPublicQuestion() async {
-    final nameController = TextEditingController();
-    final questionController = TextEditingController();
+    final nameController = TextEditingController(text: _questionDraft?.$1);
+    final questionController = TextEditingController(text: _questionDraft?.$2);
     final result = await showDialog<(String, String)>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -318,18 +334,16 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     nameController.dispose();
     questionController.dispose();
     if (result == null || _designId == null) return;
+    _questionDraft = result;
     try {
       await _repository.submitDesignQuestion(
         designId: _designId!,
         authorName: result.$1,
         question: result.$2,
       );
+      _questionDraft = null;
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not post your question: $error')),
-        );
-      }
+      if (mounted) _showError(error);
     }
   }
 
@@ -433,16 +447,15 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   }
 
   Future<void> _loadReviews() async {
-    setState(() => _reviewsLoading = true);
+    setState(() {
+      _reviewsLoading = true;
+      _reviewsError = null;
+    });
     try {
       final reviews = await _repository.loadDesignReviews(_designId!);
       if (mounted) setState(() => _reviews = reviews);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Reviews are temporarily unavailable.')),
-        );
-      }
+      if (mounted) setState(() => _reviewsError = error);
     } finally {
       if (mounted) setState(() => _reviewsLoading = false);
     }
@@ -459,8 +472,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       return;
     }
     final existing = _reviews.where((review) => review.isMine).firstOrNull;
-    var rating = existing?.rating ?? 5;
-    final controller = TextEditingController(text: existing?.comment ?? '');
+    var rating = _reviewDraft?.$1 ?? existing?.rating ?? 5;
+    final controller = TextEditingController(
+      text: _reviewDraft?.$2 ?? existing?.comment ?? '',
+    );
     final result = await showDialog<int>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -518,21 +533,17 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       controller.dispose();
       return;
     }
+    _reviewDraft = (result, controller.text);
     try {
       await _repository.submitDesignReview(
         designId: _designId!,
         rating: result,
         comment: controller.text,
       );
+      _reviewDraft = null;
       await _loadReviews();
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not save your review right now.'),
-          ),
-        );
-      }
+      if (mounted) _showError(error);
     } finally {
       controller.dispose();
     }
@@ -693,6 +704,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   _DesignReviews(
                     reviews: _reviews,
                     isLoading: _reviewsLoading,
+                    error: _reviewsError,
+                    onRetry: _loadReviews,
                     onReview: _designId == null ? null : _openReviewComposer,
                   ),
                   const SizedBox(height: 20),
@@ -996,19 +1009,19 @@ class _PublicProductQuestions extends StatelessWidget {
             ),
           ],
         ),
-        StreamBuilder<List<DesignQuestion>>(
-          stream: repository.watchDesignQuestions(designId!),
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Text(
-                'Questions are unavailable: ${snapshot.error}',
-                style: const TextStyle(color: muted, fontSize: 12),
-              );
-            }
-            if (!snapshot.hasData) {
-              return const LinearProgressIndicator();
-            }
-            if (snapshot.data!.isEmpty) {
+        RetryStreamBuilder<List<DesignQuestion>>(
+          create: () => repository.watchDesignQuestions(designId!),
+          errorTitle: 'Questions are unavailable',
+          loading: const SizedBox(
+            height: 90,
+            child: ListSkeleton(
+              count: 1,
+              leading: null,
+              padding: EdgeInsets.zero,
+            ),
+          ),
+          builder: (context, questions) {
+            if (questions.isEmpty) {
               return const Text(
                 'No questions yet. Ask the designer about this piece.',
                 style: TextStyle(color: muted, fontSize: 12),
@@ -1016,7 +1029,7 @@ class _PublicProductQuestions extends StatelessWidget {
             }
             return Column(
               children: [
-                for (final item in snapshot.data!)
+                for (final item in questions)
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(top: 8),
@@ -1103,9 +1116,9 @@ class _GuestInquirySheetState extends State<_GuestInquirySheet> {
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not send inquiry: $error')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(friendlyNetworkError(error))));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -1201,11 +1214,15 @@ class _DesignReviews extends StatelessWidget {
     required this.reviews,
     required this.isLoading,
     required this.onReview,
+    required this.error,
+    required this.onRetry,
   });
 
   final List<DesignReview> reviews;
   final bool isLoading;
   final VoidCallback? onReview;
+  final Object? error;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -1242,9 +1259,19 @@ class _DesignReviews extends StatelessWidget {
           ],
         ),
         if (isLoading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Center(child: CircularProgressIndicator()),
+          const SizedBox(
+            height: 150,
+            child: ListSkeleton(
+              count: 2,
+              leading: null,
+              padding: EdgeInsets.zero,
+            ),
+          )
+        else if (error != null)
+          ErrorState(
+            title: 'Reviews are unavailable',
+            error: error!,
+            onRetry: onRetry,
           )
         else if (reviews.isEmpty)
           const Padding(
@@ -1806,7 +1833,7 @@ class _AccountCard extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not sign out: $error')));
+        ).showSnackBar(SnackBar(content: Text(friendlyNetworkError(error))));
       }
     }
   }
@@ -1823,10 +1850,11 @@ class _AccountCard extends StatelessWidget {
       title = 'Welcome to ClosetX';
       subtitle = 'Sign in to shop or open your brand';
     } else if (profile == null) {
-      title = session.isLoading ? 'Loading your account…' : 'Signed in';
+      // An empty title while loading shows a skeleton pill instead.
+      title = session.isLoading ? '' : 'Signed in';
       subtitle = session.loadError == null
           ? ''
-          : 'Could not load your profile. Sign out and in again.';
+          : friendlyNetworkError(session.loadError!);
     } else {
       title = profile.displayName;
       subtitle = profile.isDesigner
@@ -1863,14 +1891,17 @@ class _AccountCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: ink,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
+                if (title.isEmpty)
+                  const Shimmer(child: TextBone(15, width: 140))
+                else
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: ink,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
                   ),
-                ),
                 if (subtitle.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
@@ -1881,6 +1912,12 @@ class _AccountCard extends StatelessWidget {
               ],
             ),
           ),
+          if (signedIn && session.loadError != null)
+            IconButton(
+              tooltip: 'Retry',
+              onPressed: session.refresh,
+              icon: const Icon(Icons.refresh_rounded, color: accent),
+            ),
           if (signedIn)
             IconButton(
               tooltip: 'Sign out',

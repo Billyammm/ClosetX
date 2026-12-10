@@ -12,9 +12,11 @@ import '../state/session_store.dart';
 import '../supabase/supabase_config.dart';
 import '../theme.dart';
 import '../utils/artwork_color.dart';
+import '../utils/network.dart';
 import '../services/sizing_service.dart';
 import '../widgets/fit_profile_editor.dart';
 import '../widgets/closet_widgets.dart';
+import '../widgets/skeletons.dart';
 import '../widgets/tryon_view.dart';
 import 'tryon_screen.dart';
 
@@ -58,13 +60,10 @@ String _friendlyError(Object error) {
     }
     return 'Something went wrong. Please try again.';
   }
-  if (error is AuthException) return error.message;
-  if (error is PostgrestException) {
-    if (error.code == '23505') return 'That brand name is already taken.';
-    return error.message;
+  if (error is PostgrestException && error.code == '23505') {
+    return 'That brand name is already taken.';
   }
-  if (error is StorageException) return error.message;
-  return error.toString();
+  return friendlyNetworkError(error);
 }
 
 String? _validateOptionalUrl(String? value) {
@@ -119,11 +118,18 @@ Future<DesignImage?> _pickImage(
 }
 
 /// Reloads the public catalog after a designer changes their designs.
-Future<void> refreshCatalog(BuildContext context) {
-  if (!isSupabaseConfigured) return Future.value();
-  return ClosetStoreScope.of(
-    context,
-  ).loadCatalog(ClosetXRepository().loadPublishedDesigns);
+Future<void> refreshCatalog(BuildContext context) async {
+  if (!isSupabaseConfigured) return;
+  final store = ClosetStoreScope.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  await store.loadCatalog(ClosetXRepository().loadPublishedDesigns);
+  // With nothing loaded the screen shows an ErrorState instead.
+  final error = store.catalogError;
+  if (error != null && store.garments.isNotEmpty) {
+    messenger.showSnackBar(
+      SnackBar(content: Text(friendlyNetworkError(error))),
+    );
+  }
 }
 
 class LoginScreen extends StatefulWidget {
@@ -566,7 +572,7 @@ class _LoginScreenState extends State<LoginScreen> {
             context,
             _isCreatingAccount
                 ? _friendlyError(error)
-                : error is LoginFailure
+                : error is LoginFailure || isTransientNetworkError(error)
                 ? _friendlyError(error)
                 : 'Something went wrong. Please try again.',
           );
@@ -698,15 +704,16 @@ Future<void> toggleSavedGarment(BuildContext context, Garment garment) async {
     return;
   }
 
-  final store = ClosetStoreScope.of(context);
-  final isSaved = store.isSaved(garment);
+  final shopperId = session.userId!;
   try {
-    await ClosetXRepository().setDesignSaved(
-      shopperId: session.userId!,
-      designId: garment.id.substring('supabase:'.length),
-      isSaved: !isSaved,
+    await ClosetStoreScope.of(context).toggleSavedOptimistic(
+      garment,
+      (isSaved) => ClosetXRepository().setDesignSaved(
+        shopperId: shopperId,
+        designId: garment.id.substring('supabase:'.length),
+        isSaved: isSaved,
+      ),
     );
-    if (context.mounted) store.toggleSaved(garment);
   } catch (error) {
     if (context.mounted) _showMessage(context, _friendlyError(error));
   }
@@ -988,7 +995,10 @@ class _DesignerStudioScreenState extends State<DesignerStudioScreen> {
       final designs = await _repository.loadMyDesigns(userId);
       if (mounted) setState(() => _designs = designs);
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (!mounted) return;
+      setState(() => _error = error);
+      // With a list already showing, keep it and just say the reload failed.
+      if (_designs != null) _showMessage(context, _friendlyError(error));
     }
   }
 
@@ -1011,13 +1021,41 @@ class _DesignerStudioScreenState extends State<DesignerStudioScreen> {
     }
   }
 
+  final _publishing = <String>{};
+
+  void _setPublishedLocally(DesignerDesign design, bool isPublished) {
+    setState(() {
+      _designs = [
+        for (final item in _designs ?? const <DesignerDesign>[])
+          if (item.id == design.id)
+            DesignerDesign(
+              id: item.id,
+              garment: item.garment,
+              isPublished: isPublished,
+              reviewStatus: item.reviewStatus,
+              rejectionReason: item.rejectionReason,
+              saveCount: item.saveCount,
+              imagePaths: item.imagePaths,
+            )
+          else
+            item,
+      ];
+    });
+  }
+
   Future<void> _togglePublished(DesignerDesign design) async {
+    if (!_publishing.add(design.id)) return;
+    _setPublishedLocally(design, !design.isPublished);
     try {
       await _repository.setPublished(design.id, !design.isPublished);
-      await _load();
       if (mounted) await refreshCatalog(context);
     } catch (error) {
-      if (mounted) _showMessage(context, _friendlyError(error));
+      if (mounted) {
+        _setPublishedLocally(design, design.isPublished);
+        _showMessage(context, _friendlyError(error));
+      }
+    } finally {
+      _publishing.remove(design.id);
     }
   }
 
@@ -1086,14 +1124,14 @@ class _DesignerStudioScreenState extends State<DesignerStudioScreen> {
         icon: const Icon(Icons.add_rounded),
         label: const Text('Upload design'),
       ),
-      body: _error != null
-          ? EmptyState(
-              icon: Icons.cloud_off_outlined,
+      body: _error != null && designs == null
+          ? ErrorState(
               title: 'Could not load your designs',
-              message: _friendlyError(_error!),
+              error: _error!,
+              onRetry: _load,
             )
           : designs == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const ListSkeleton.designs()
           : designs.isEmpty
           ? const EmptyState(
               icon: Icons.checkroom_outlined,
@@ -1446,7 +1484,10 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       });
     } catch (error) {
       if (mounted) {
-        _showMessage(context, 'Could not detect the artwork colour: $error');
+        _showMessage(
+          context,
+          'Could not detect the artwork colour. Choose a colour manually.',
+        );
       }
     }
   }
@@ -1589,6 +1630,8 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                   value: selectedModel.template,
                   isExpanded: true,
                   isDense: true,
+                  // Two-line items do not fit the default 48px row.
+                  itemHeight: null,
                   items: [
                     for (final model in availableGarmentModels)
                       DropdownMenuItem(
@@ -1607,7 +1650,10 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                             ),
                             Text(
                               model.description,
-                              style: const TextStyle(color: muted, fontSize: 11),
+                              style: const TextStyle(
+                                color: muted,
+                                fontSize: 11,
+                              ),
                             ),
                           ],
                         ),
@@ -1853,108 +1899,27 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             ),
             if (isTryOnSupported) ...[
               const SizedBox(height: 18),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      '3D preview',
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    key: const ValueKey('preview_model_menu'),
-                    tooltip: 'Choose 3D model',
-                    initialValue: selectedModel.template,
-                    onSelected: _selectGarmentTemplate,
-                    itemBuilder: (context) => [
-                      for (final model in availableGarmentModels)
-                        PopupMenuItem<String>(
-                          value: model.template,
-                          child: Row(
-                            children: [
-                              Icon(
-                                model.template == selectedModel.template
-                                    ? Icons.check_rounded
-                                    : Icons.checkroom_outlined,
-                                size: 18,
-                                color: model.template == selectedModel.template
-                                    ? accent
-                                    : muted,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      model.label,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    Text(
-                                      model.description,
-                                      style: const TextStyle(
-                                        color: muted,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: line),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.view_in_ar_outlined,
-                            size: 16,
-                            color: ink,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            selectedModel.label,
-                            style: const TextStyle(
-                              color: ink,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 18,
-                            color: muted,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+              const Text(
+                '3D preview',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(18),
+              // The web iframe swallows drags: leave room beside and below it.
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 20),
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                ),
                 child: SizedBox(
-                  height: 340,
+                  height: (MediaQuery.sizeOf(context).height * 0.4).clamp(
+                    220.0,
+                    340.0,
+                  ),
                   child: TryOnView(
                     src: tryOnPageUrl(
                       mode: TryOnMode.viewer3d,
@@ -2069,6 +2034,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               initialValue: _impactTag,
+              isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Sustainability / impact tag',
               ),
@@ -2189,7 +2155,14 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
-      if (mounted) _showMessage(context, _friendlyError(error));
+      if (mounted) {
+        _showMessage(
+          context,
+          isTransientNetworkError(error)
+              ? '$connectionMessage Check My Designs before submitting again.'
+              : _friendlyError(error),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
@@ -2747,15 +2720,30 @@ class _FitProfileScreenState extends State<FitProfileScreen> {
     final profile = await showModalBottomSheet<FitProfile>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => FitProfileEditorSheet(initialProfile: _profile),
+      builder: (_) =>
+          FitProfileEditorSheet(initialProfile: _unsaved ?? _profile),
     );
-    if (profile == null) return;
-    setState(() => _saving = true);
+    if (profile != null) await _save(profile);
+  }
+
+  /// Kept until saved, so reopening the editor does not lose the input.
+  FitProfile? _unsaved;
+
+  Future<void> _save(FitProfile profile) async {
+    setState(() {
+      _saving = true;
+      _unsaved = profile;
+    });
     try {
       await _sizingService.saveFitProfile(profile, userId: _userId);
-      if (mounted) setState(() => _profile = profile);
+      if (mounted) {
+        setState(() {
+          _profile = profile;
+          _unsaved = null;
+        });
+      }
     } catch (error) {
-      if (mounted) _showMessage(context, 'Could not save fit profile: $error');
+      if (mounted) _showMessage(context, _friendlyError(error));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -2767,9 +2755,24 @@ class _FitProfileScreenState extends State<FitProfileScreen> {
     body: Padding(
       padding: const EdgeInsets.all(20),
       child: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ListSkeleton(
+              count: 2,
+              leading: null,
+              lines: 3,
+              padding: EdgeInsets.zero,
+            )
           : _error != null
-          ? Center(child: Text('Could not load fit profile: $_error'))
+          ? ErrorState(
+              title: 'Could not load fit profile',
+              error: _error!,
+              onRetry: () {
+                setState(() {
+                  _loading = true;
+                  _error = null;
+                });
+                _load();
+              },
+            )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

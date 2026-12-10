@@ -431,7 +431,10 @@ function isValidShirtColor(color) {
 
 async function applyDesignColors(model, design, generation) {
   let color = design.color;
-  if (!isValidShirtColor(color) || color.toUpperCase() === DEFAULT_UNMATCHED_COLOR) {
+  if (!design.front && !design.back) {
+    // Nothing to sample yet: show the chosen garment colour.
+    if (!isValidShirtColor(color)) color = DEFAULT_UNMATCHED_COLOR;
+  } else if (!isValidShirtColor(color) || color.toUpperCase() === DEFAULT_UNMATCHED_COLOR) {
     try {
       color = await sampleArtworkColor(design);
     } catch (error) {

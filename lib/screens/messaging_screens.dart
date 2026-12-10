@@ -5,6 +5,14 @@ import '../models/account.dart';
 import '../models/garment.dart';
 import '../state/session_store.dart';
 import '../theme.dart';
+import '../utils/network.dart';
+import '../widgets/closet_widgets.dart';
+import '../widgets/skeletons.dart';
+
+void _showNetworkError(BuildContext context, Object error) =>
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(friendlyNetworkError(error))));
 
 class InboxScreen extends StatelessWidget {
   const InboxScreen({super.key});
@@ -58,21 +66,12 @@ class _ConversationList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repository = ClosetXRepository();
-    final conversations = isDesigner
-        ? repository.watchDesignerConversations(userId)
-        : repository.watchShopperConversations(userId);
-    return StreamBuilder<List<Conversation>>(
-      stream: conversations,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(
-            child: Text('Could not load messages: ${snapshot.error}'),
-          );
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final rows = snapshot.data!;
+    return RetryStreamBuilder<List<Conversation>>(
+      create: () => isDesigner
+          ? repository.watchDesignerConversations(userId)
+          : repository.watchShopperConversations(userId),
+      errorTitle: 'Could not load messages',
+      builder: (context, rows) {
         if (rows.isEmpty) {
           return const Center(
             child: Text('Your designer conversations will appear here.'),
@@ -149,6 +148,15 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   final _controller = TextEditingController();
   bool _sending = false;
 
+  /// The message being sent, shown until the stream delivers it.
+  String? _pendingText;
+  int _pendingBaseline = 0;
+  List<ChatMessage> _latest = const [];
+
+  int _sentCount(String? senderId, String text) => _latest
+      .where((m) => m.senderId == senderId && m.message == text)
+      .length;
+
   @override
   void dispose() {
     _controller.dispose();
@@ -160,7 +168,13 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final senderId = session.userId;
     final message = (quickReply ?? _controller.text).trim();
     if (senderId == null || message.isEmpty || _sending) return;
-    setState(() => _sending = true);
+    setState(() {
+      _sending = true;
+      _pendingText = message;
+      _pendingBaseline = _sentCount(senderId, message);
+    });
+    final draft = _controller.text;
+    if (quickReply == null) _controller.clear();
     try {
       await _repository.sendMessage(
         conversationId: widget.conversationId,
@@ -168,12 +182,13 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         message: message,
         selectedSize: widget.selectedSize,
       );
-      _controller.clear();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not send message: $error')),
-        );
+        _pendingText = null;
+        if (quickReply == null && _controller.text.isEmpty) {
+          _controller.text = draft;
+        }
+        _showNetworkError(context, error);
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -202,18 +217,25 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               ),
             ),
           Expanded(
-            child: StreamBuilder<List<ChatMessage>>(
-              stream: _repository.watchMessages(widget.conversationId),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Center(
-                    child: Text('Could not load messages: ${snapshot.error}'),
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final messages = snapshot.data!;
+            child: RetryStreamBuilder<List<ChatMessage>>(
+              create: () => _repository.watchMessages(widget.conversationId),
+              errorTitle: 'Could not load messages',
+              loading: const ChatSkeleton(),
+              builder: (context, rows) {
+                _latest = rows;
+                final pending = _pendingText;
+                final messages = [
+                  ...rows,
+                  if (pending != null &&
+                      _sentCount(currentUserId, pending) <= _pendingBaseline)
+                    ChatMessage.fromRow({
+                      'id': 'pending',
+                      'conversation_id': widget.conversationId,
+                      'sender_id': currentUserId,
+                      'message_text': pending,
+                      'created_at': DateTime.now().toIso8601String(),
+                    }),
+                ];
                 if (messages.isEmpty) {
                   return const Center(
                     child: Text('Start the conversation with the designer.'),
@@ -323,7 +345,24 @@ class _GuestInquiryListState extends State<_GuestInquiryList> {
   }
 
   Future<void> _reload() async {
-    setState(() => _future = _repository.loadGuestInquiries(widget.designerId));
+    final future = _repository.loadGuestInquiries(widget.designerId);
+    setState(() {
+      _future = future;
+    });
+    await future.then((_) {}, onError: (_) {}); // FutureBuilder shows errors.
+  }
+
+  final _resolved = <String>{};
+
+  Future<void> _resolve(String inquiryId) async {
+    setState(() => _resolved.add(inquiryId));
+    try {
+      await _repository.resolveGuestInquiry(inquiryId);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _resolved.remove(inquiryId));
+      _showNetworkError(context, error);
+    }
   }
 
   @override
@@ -331,38 +370,43 @@ class _GuestInquiryListState extends State<_GuestInquiryList> {
     future: _future,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
-        return Center(
-          child: Text('Could not load inquiries: ${snapshot.error}'),
+        return ErrorState(
+          title: 'Could not load inquiries',
+          error: snapshot.error!,
+          onRetry: _reload,
         );
       }
       if (!snapshot.hasData) {
-        return const Center(child: CircularProgressIndicator());
+        return const ListSkeleton(leading: null, lines: 3);
       }
       final inquiries = snapshot.data!;
       if (inquiries.isEmpty) {
         return const Center(child: Text('No guest inquiries yet.'));
       }
-      return ListView(
-        children: [
-          for (final inquiry in inquiries)
-            ListTile(
-              title: Text(inquiry.name),
-              subtitle: Text(
-                '${inquiry.message}\n${inquiry.contact} · '
-                '${inquiry.selectedSize ?? 'No size selected'}',
+      return RefreshIndicator(
+        onRefresh: _reload,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            for (final inquiry in inquiries)
+              ListTile(
+                title: Text(inquiry.name),
+                subtitle: Text(
+                  '${inquiry.message}\n${inquiry.contact} · '
+                  '${inquiry.selectedSize ?? 'No size selected'}',
+                ),
+                isThreeLine: true,
+                trailing:
+                    inquiry.status == 'resolved' ||
+                        _resolved.contains(inquiry.id)
+                    ? const Icon(Icons.check_circle_outline, color: accent)
+                    : TextButton(
+                        onPressed: () => _resolve(inquiry.id),
+                        child: const Text('Resolve'),
+                      ),
               ),
-              isThreeLine: true,
-              trailing: inquiry.status == 'resolved'
-                  ? const Icon(Icons.check_circle_outline, color: accent)
-                  : TextButton(
-                      onPressed: () async {
-                        await _repository.resolveGuestInquiry(inquiry.id);
-                        await _reload();
-                      },
-                      child: const Text('Resolve'),
-                    ),
-            ),
-        ],
+          ],
+        ),
       );
     },
   );
@@ -388,13 +432,20 @@ class _DesignerQuestionListState extends State<_DesignerQuestionList> {
   }
 
   Future<void> _reload() async {
-    setState(
-      () => _future = _repository.loadDesignerQuestions(widget.designerId),
-    );
+    final future = _repository.loadDesignerQuestions(widget.designerId);
+    setState(() {
+      _future = future;
+    });
+    await future.then((_) {}, onError: (_) {}); // FutureBuilder shows errors.
   }
 
+  /// Answers that failed to send, restored when the dialog reopens.
+  final _drafts = <String, String>{};
+
   Future<void> _answer(DesignQuestion question) async {
-    final controller = TextEditingController(text: question.answer);
+    final controller = TextEditingController(
+      text: _drafts[question.id] ?? question.answer,
+    );
     final answer = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -420,49 +471,68 @@ class _DesignerQuestionListState extends State<_DesignerQuestionList> {
     );
     controller.dispose();
     if (answer == null || answer.isEmpty) return;
-    await _repository.answerDesignQuestion(
-      questionId: question.id,
-      answer: answer,
-    );
-    await _reload();
+    _drafts[question.id] = answer;
+    setState(() => _pending[question.id] = answer);
+    try {
+      await _repository.answerDesignQuestion(
+        questionId: question.id,
+        answer: answer,
+      );
+      _drafts.remove(question.id);
+      if (mounted) await _reload();
+      _pending.remove(question.id);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _pending.remove(question.id));
+      _showNetworkError(context, error);
+    }
   }
+
+  /// Answers shown before the server has confirmed them.
+  final _pending = <String, String>{};
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<DesignQuestion>>(
     future: _future,
     builder: (context, snapshot) {
       if (snapshot.hasError) {
-        return Center(
-          child: Text('Could not load questions: ${snapshot.error}'),
+        return ErrorState(
+          title: 'Could not load questions',
+          error: snapshot.error!,
+          onRetry: _reload,
         );
       }
       if (!snapshot.hasData) {
-        return const Center(child: CircularProgressIndicator());
+        return const ListSkeleton(leading: null, lines: 3);
       }
       final questions = snapshot.data!;
       if (questions.isEmpty) {
         return const Center(child: Text('No product questions yet.'));
       }
-      return ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          for (final question in questions)
-            Card(
-              child: ListTile(
-                title: Text(question.question),
-                subtitle: Text(
-                  '${question.authorName}\n'
-                  '${question.answer ?? 'Awaiting your answer'}',
-                ),
-                isThreeLine: true,
-                trailing: IconButton(
-                  tooltip: 'Answer question',
-                  onPressed: () => _answer(question),
-                  icon: const Icon(Icons.reply_rounded),
+      return RefreshIndicator(
+        onRefresh: _reload,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(12),
+          children: [
+            for (final question in questions)
+              Card(
+                child: ListTile(
+                  title: Text(question.question),
+                  subtitle: Text(
+                    '${question.authorName}\n'
+                    '${_pending[question.id] ?? question.answer ?? 'Awaiting your answer'}',
+                  ),
+                  isThreeLine: true,
+                  trailing: IconButton(
+                    tooltip: 'Answer question',
+                    onPressed: () => _answer(question),
+                    icon: const Icon(Icons.reply_rounded),
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       );
     },
   );

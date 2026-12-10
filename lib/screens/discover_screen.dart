@@ -10,7 +10,9 @@ import '../state/closet_store.dart';
 import '../state/session_store.dart';
 import '../supabase/supabase_config.dart';
 import '../theme.dart';
+import '../utils/network.dart';
 import '../widgets/closet_widgets.dart';
+import '../widgets/skeletons.dart';
 import 'account_screens.dart';
 import 'closet_screens.dart';
 import 'messaging_screens.dart';
@@ -79,10 +81,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   }
 
   Future<void> _loadDesigns() async {
-    await ClosetStoreScope.of(
-      context,
-    ).loadCatalog(_repository.loadPublishedDesigns);
-    await _loadSavedDesigns();
+    await refreshCatalog(context);
+    if (mounted) await _loadSavedDesigns();
   }
 
   Future<void> _loadSavedDesigns() async {
@@ -101,9 +101,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       ).replaceSavedIds(ids.map((id) => 'supabase:$id'));
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not load saved designs: $error')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(friendlyNetworkError(error))));
       }
     }
   }
@@ -121,9 +121,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   @override
   Widget build(BuildContext context) {
     final store = ClosetStoreScope.of(context);
-    final isLoadingDatabase = store.isLoadingCatalog;
-    final databaseError = store.catalogError;
     final allGarments = store.garments;
+    // A reload keeps showing what is already loaded.
+    final isLoadingDatabase = store.isLoadingCatalog && allGarments.isEmpty;
+    final databaseError = allGarments.isEmpty ? store.catalogError : null;
     const categories = [
       'T-Shirts',
       'Crop Tops',
@@ -154,8 +155,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
 
     final featuredGarments = [...garments]..sort(compareFeatured);
 
-    return CustomScrollView(
+    final scrollView = CustomScrollView(
       key: const PageStorageKey('showroom'),
+      physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
@@ -298,15 +300,13 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           ),
         ),
         if (isLoadingDatabase)
-          const SliverFillRemaining(
-            hasScrollBody: false,
-            child: Center(child: CircularProgressIndicator()),
-          )
+          const SliverGridSkeleton()
         else if (databaseError != null)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: _CatalogError(
-              message: databaseError.toString(),
+            child: ErrorState(
+              title: 'Could not load designs',
+              error: databaseError,
               onRetry: _loadDesigns,
             ),
           )
@@ -335,6 +335,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         ],
       ],
     );
+    return RefreshIndicator(onRefresh: _loadDesigns, child: scrollView);
   }
 
   SliverPadding _designGrid(List<Garment> garments) {
@@ -387,11 +388,7 @@ class _CommunityDesignsScreenState extends State<CommunityDesignsScreen> {
     super.dispose();
   }
 
-  Future<void> _reload() {
-    return ClosetStoreScope.of(
-      context,
-    ).loadCatalog(ClosetXRepository().loadPublishedDesigns);
-  }
+  Future<void> _reload() => refreshCatalog(context);
 
   @override
   Widget build(BuildContext context) {
@@ -418,8 +415,9 @@ class _CommunityDesignsScreenState extends State<CommunityDesignsScreen> {
             .toList()
           ..sort();
 
-    return CustomScrollView(
+    final scrollView = CustomScrollView(
       key: const PageStorageKey('designer-community'),
+      physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
@@ -488,16 +486,14 @@ class _CommunityDesignsScreenState extends State<CommunityDesignsScreen> {
               ),
             ),
           ),
-        if (store.isLoadingCatalog)
-          const SliverFillRemaining(
-            hasScrollBody: false,
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (store.catalogError != null)
+        if (store.isLoadingCatalog && store.garments.isEmpty)
+          const SliverGridSkeleton()
+        else if (store.catalogError != null && store.garments.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: _CatalogError(
-              message: '${store.catalogError}',
+            child: ErrorState(
+              title: 'Could not load designs',
+              error: store.catalogError!,
               onRetry: _reload,
             ),
           )
@@ -542,6 +538,7 @@ class _CommunityDesignsScreenState extends State<CommunityDesignsScreen> {
           ),
       ],
     );
+    return RefreshIndicator(onRefresh: _reload, child: scrollView);
   }
 }
 
@@ -716,36 +713,38 @@ class _DesignerNotificationHistoryState
 
   Future<void> _markRead(DesignerNotification notification) async {
     if (notification.isRead) return;
+    _setRead(notification, true);
     try {
       await widget.repository.markDesignerNotificationRead(notification.id);
-      if (!mounted) return;
-      setState(() {
-        _notifications = [
-          for (final item in _notifications)
-            if (item.id == notification.id)
-              DesignerNotification(
-                id: item.id,
-                type: item.type,
-                status: item.status,
-                createdAt: item.createdAt,
-                isRead: true,
-                rejectionReason: item.rejectionReason,
-                designTitle: item.designTitle,
-              )
-            else
-              item,
-        ];
-      });
-      await widget.onChanged();
+      if (mounted) await widget.onChanged();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not mark notification as read: $error'),
-          ),
-        );
+        _setRead(notification, false);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(friendlyNetworkError(error))));
       }
     }
+  }
+
+  void _setRead(DesignerNotification notification, bool isRead) {
+    setState(() {
+      _notifications = [
+        for (final item in _notifications)
+          if (item.id == notification.id)
+            DesignerNotification(
+              id: item.id,
+              type: item.type,
+              status: item.status,
+              createdAt: item.createdAt,
+              isRead: isRead,
+              rejectionReason: item.rejectionReason,
+              designTitle: item.designTitle,
+            )
+          else
+            item,
+      ];
+    });
   }
 
   String _formatDate(DateTime date) {
@@ -796,38 +795,12 @@ class _DesignerNotificationHistoryState
             const Divider(height: 1),
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const ListSkeleton(lines: 3)
                   : _error != null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.cloud_off_outlined, color: accent),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'Could not load notifications.',
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              '$_error',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: muted,
-                                fontSize: 12,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              onPressed: _load,
-                              icon: const Icon(Icons.refresh_rounded),
-                              label: const Text('Try again'),
-                            ),
-                          ],
-                        ),
-                      ),
+                  ? ErrorState(
+                      title: 'Could not load notifications',
+                      error: _error!,
+                      onRetry: _load,
                     )
                   : _notifications.isEmpty
                   ? const Center(
@@ -974,42 +947,6 @@ class _DesignerNotificationHistoryState
                         );
                       },
                     ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CatalogError extends StatelessWidget {
-  const _CatalogError({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off_outlined, size: 36, color: accent),
-            const SizedBox(height: 12),
-            Text('Could not load designs', style: headingStyle(19)),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: muted, fontSize: 12, height: 1.5),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Try again'),
             ),
           ],
         ),

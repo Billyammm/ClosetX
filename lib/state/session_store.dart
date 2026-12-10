@@ -1,13 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/closetx_repository.dart';
 import '../models/account.dart';
 import '../supabase/supabase_config.dart';
+import '../utils/network.dart';
 
 class LoginFailure implements Exception {
   const LoginFailure({required this.status, required this.body});
@@ -61,6 +62,8 @@ class SessionStore extends ChangeNotifier {
     if (client == null) return;
     _authSubscription = client.auth.onAuthStateChange.listen(
       (state) => _syncUser(state.session?.user),
+      // A token refresh during a network switch; Supabase retries it itself.
+      onError: (Object error) => debugPrint('Auth refresh failed: $error'),
     );
     _syncUser(client.auth.currentUser);
   }
@@ -144,6 +147,10 @@ class SessionStore extends ChangeNotifier {
         body: {'email': email, 'password': password},
       );
     } catch (error) {
+      // Network errors have none of the fields read below.
+      if (isTransientNetworkError(error)) {
+        throw const LoginFailure(status: 0, body: {});
+      }
       final dynamic exception = error;
       final dynamic statusValue = exception.status ?? exception.statusCode;
       final int status = statusValue is int

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../models/garment.dart';
+import '../utils/network.dart';
 
 @immutable
 class CartItem {
@@ -46,12 +47,13 @@ class ClosetStore extends ChangeNotifier {
   Future<void> loadCatalog(Future<List<Garment>> Function() load) async {
     _isLoadingCatalog = true;
     _catalogError = null;
-    _garments = [];
     notifyListeners();
     try {
       _garments = List.of(await load());
     } catch (error) {
       _catalogError = error;
+      // A dropped connection keeps what is on screen; other failures do not.
+      if (!isTransientNetworkError(error)) _garments = [];
     } finally {
       _isLoadingCatalog = false;
       notifyListeners();
@@ -65,6 +67,27 @@ class ClosetStore extends ChangeNotifier {
       _savedIds.remove(garment.id);
     }
     notifyListeners();
+  }
+
+  final Set<String> _savingIds = {};
+
+  /// Shows the new saved state at once; restores it and rethrows if [commit]
+  /// fails. Taps during a pending save are ignored.
+  Future<void> toggleSavedOptimistic(
+    Garment garment,
+    Future<void> Function(bool isSaved) commit,
+  ) async {
+    if (!_savingIds.add(garment.id)) return;
+    final save = !isSaved(garment);
+    toggleSaved(garment);
+    try {
+      await commit(save);
+    } catch (_) {
+      if (isSaved(garment) == save) toggleSaved(garment);
+      rethrow;
+    } finally {
+      _savingIds.remove(garment.id);
+    }
   }
 
   void replaceSavedIds(Iterable<String> savedIds) {

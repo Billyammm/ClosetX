@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/account.dart';
 import '../models/garment.dart';
 import '../supabase/supabase_config.dart';
+import '../utils/network.dart';
 
 /// Picked artwork ready to upload.
 class DesignImage {
@@ -95,21 +96,26 @@ class ClosetXRepository {
   // ---------------------------------------------------------------------------
 
   Future<List<Garment>> loadPublishedDesigns() async {
-    final rows = await _client
-        .from('designs')
-        .select(_designColumns)
-        .eq('is_published', true)
-        .order('created_at', ascending: false);
-    final saveCounts = await _client.rpc('get_published_design_save_counts');
+    final rows = await retryTransient(
+      () => _client
+          .from('designs')
+          .select(_designColumns)
+          .eq('is_published', true)
+          .order('created_at', ascending: false),
+    );
+    // Popularity is decoration: without it the catalog still shows.
+    final saveCounts = await _optional(
+      () => _client.rpc('get_published_design_save_counts'),
+    );
     final saveCountsByDesign = {
-      for (final row in (saveCounts as List).cast<Map<String, dynamic>>())
+      for (final row in (saveCounts as List? ?? const []).cast<Map>())
         row['design_id'] as String: (row['save_count'] as num).toInt(),
     };
-    final reviewRows = await _client
-        .from('design_reviews')
-        .select('design_id, rating');
+    final reviewRows = await _optional(
+      () => _client.from('design_reviews').select('design_id, rating'),
+    );
     final ratingsByDesign = <String, List<int>>{};
-    for (final row in reviewRows) {
+    for (final row in reviewRows ?? const <Map<String, dynamic>>[]) {
       final designId = row['design_id'] as String;
       ratingsByDesign.putIfAbsent(designId, () => []).add(row['rating'] as int);
     }
@@ -122,6 +128,15 @@ class ClosetXRepository {
           ),
         )
         .toList(growable: false);
+  }
+
+  Future<T?> _optional<T>(Future<T> Function() read) async {
+    try {
+      return await retryTransient(read);
+    } catch (error) {
+      debugPrint('Optional catalog data unavailable: $error');
+      return null;
+    }
   }
 
   double _averageRating(List<int>? ratings) {
@@ -156,16 +171,18 @@ class ClosetXRepository {
   }
 
   Future<List<DesignerDesign>> loadMyDesigns(String userId) async {
-    final saveCounts = await loadDesignSaveCounts();
+    final saveCounts = await _optional(loadDesignSaveCounts);
     final saveCountsByDesign = {
-      for (final row in saveCounts)
+      for (final row in saveCounts ?? const <Map<String, dynamic>>[])
         row['design_id'] as String: (row['save_count'] as num).toInt(),
     };
-    final rows = await _client
-        .from('designs')
-        .select(_designColumns)
-        .eq('designer_id', userId)
-        .order('created_at', ascending: false);
+    final rows = await retryTransient(
+      () => _client
+          .from('designs')
+          .select(_designColumns)
+          .eq('designer_id', userId)
+          .order('created_at', ascending: false),
+    );
     return rows
         .map(
           (row) => DesignerDesign(
@@ -191,10 +208,12 @@ class ClosetXRepository {
   }
 
   Future<Set<String>> loadSavedDesignIds(String shopperId) async {
-    final rows = await _client
-        .from('saved_designs')
-        .select('design_id')
-        .eq('shopper_id', shopperId);
+    final rows = await retryTransient(
+      () => _client
+          .from('saved_designs')
+          .select('design_id')
+          .eq('shopper_id', shopperId),
+    );
     return rows.map((row) => row['design_id'] as String).toSet();
   }
 
@@ -204,10 +223,14 @@ class ClosetXRepository {
     required bool isSaved,
   }) async {
     if (isSaved) {
-      await _client.from('saved_designs').insert({
-        'shopper_id': shopperId,
-        'design_id': designId,
-      });
+      try {
+        await _client.from('saved_designs').insert({
+          'shopper_id': shopperId,
+          'design_id': designId,
+        });
+      } on PostgrestException catch (error) {
+        if (error.code != '23505') rethrow;
+      }
     } else {
       await _client
           .from('saved_designs')
@@ -299,28 +322,32 @@ class ClosetXRepository {
   // ---------------------------------------------------------------------------
 
   Future<UserProfile?> loadProfile(String userId) async {
-    final row = await _client
-        .from('profiles')
-        .select(
-          'id, email, full_name, role, designer_status, '
-          'designer_rejection_reason, fit_profile',
-        )
-        .eq('id', userId)
-        .maybeSingle();
+    final row = await retryTransient(
+      () => _client
+          .from('profiles')
+          .select(
+            'id, email, full_name, role, designer_status, '
+            'designer_rejection_reason, fit_profile',
+          )
+          .eq('id', userId)
+          .maybeSingle(),
+    );
     return row == null ? null : UserProfile.fromRow(row);
   }
 
   Future<List<DesignerNotification>> loadDesignerNotifications(
     String designerId,
   ) async {
-    final rows = await _client
-        .from('designer_application_notifications')
-        .select(
-          'id, notification_type, status, rejection_reason, design_title, '
-          'created_at, is_read',
-        )
-        .eq('designer_id', designerId)
-        .order('created_at', ascending: false);
+    final rows = await retryTransient(
+      () => _client
+          .from('designer_application_notifications')
+          .select(
+            'id, notification_type, status, rejection_reason, design_title, '
+            'created_at, is_read',
+          )
+          .eq('designer_id', designerId)
+          .order('created_at', ascending: false),
+    );
     return rows.map(DesignerNotification.fromRow).toList(growable: false);
   }
 
@@ -360,11 +387,13 @@ class ClosetXRepository {
   }
 
   Future<Brand?> loadBrandFor(String userId) async {
-    final row = await _client
-        .from('brands')
-        .select(_brandColumns)
-        .eq('owner_id', userId)
-        .maybeSingle();
+    final row = await retryTransient(
+      () => _client
+          .from('brands')
+          .select(_brandColumns)
+          .eq('owner_id', userId)
+          .maybeSingle(),
+    );
     return row == null ? null : Brand.fromRow(row);
   }
 
@@ -391,6 +420,8 @@ class ClosetXRepository {
       'external_shop_url':
           externalShopUrl?.trim() ?? existing?.externalShopUrl ?? '',
     };
+    // An earlier attempt may have created the brand before the connection dropped.
+    existing ??= await loadBrandFor(userId);
     String? logoPath;
     try {
       final query = existing == null
@@ -420,8 +451,9 @@ class ClosetXRepository {
         await storage.remove([oldLogoPath]).catchError((_) => <FileObject>[]);
       }
       return Brand.fromRow(row);
-    } catch (_) {
-      if (logoPath != null) {
+    } catch (error) {
+      // After a network drop the row may already point at the new logo.
+      if (logoPath != null && !isTransientNetworkError(error)) {
         await storage.remove([logoPath]).catchError((_) => <FileObject>[]);
       }
       rethrow;
@@ -444,6 +476,7 @@ class ClosetXRepository {
     final frontPath = '$designPath/front.${design.front.extension}';
     final backPath = '$designPath/back.${design.back.extension}';
     final uploaded = <String>[];
+    var inserting = false;
 
     try {
       for (final (path, image) in [
@@ -459,6 +492,7 @@ class ClosetXRepository {
         uploaded.add(path);
       }
 
+      inserting = true;
       await _client.from('designs').insert({
         'brand_id': brand.id,
         'designer_id': userId,
@@ -490,8 +524,10 @@ class ClosetXRepository {
             entry.key: entry.value.toJson(),
         },
       });
-    } catch (_) {
-      if (uploaded.isNotEmpty) {
+    } catch (error) {
+      // A drop during the insert may still have saved the row: keep the files.
+      final mayHaveSaved = inserting && isTransientNetworkError(error);
+      if (uploaded.isNotEmpty && !mayHaveSaved) {
         await storage.remove(uploaded).catchError((_) => <FileObject>[]);
       }
       rethrow;
@@ -506,11 +542,13 @@ class ClosetXRepository {
   }
 
   Future<List<DesignReview>> loadDesignReviews(String designId) async {
-    final rows = await _client
-        .from('design_reviews')
-        .select('rating, comment, author_name, created_at, user_id')
-        .eq('design_id', designId)
-        .order('created_at', ascending: false);
+    final rows = await retryTransient(
+      () => _client
+          .from('design_reviews')
+          .select('rating, comment, author_name, created_at, user_id')
+          .eq('design_id', designId)
+          .order('created_at', ascending: false),
+    );
     final userId = _client.auth.currentUser?.id;
     return rows
         .map(
@@ -541,12 +579,14 @@ class ClosetXRepository {
     final authorName = metadataName is String && metadataName.trim().isNotEmpty
         ? metadataName.trim()
         : (user.email?.split('@').first ?? 'Shopper');
-    final existing = await _client
-        .from('design_reviews')
-        .select('id')
-        .eq('design_id', designId)
-        .eq('user_id', user.id)
-        .maybeSingle();
+    final existing = await retryTransient(
+      () => _client
+          .from('design_reviews')
+          .select('id')
+          .eq('design_id', designId)
+          .eq('user_id', user.id)
+          .maybeSingle(),
+    );
     final values = {
       'author_name': authorName,
       'rating': rating,
@@ -588,13 +628,15 @@ class ClosetXRepository {
     required Garment garment,
   }) async {
     final designId = _databaseDesignId(garment.id);
-    final existing = await _client
-        .from('conversations')
-        .select('id')
-        .eq('shopper_id', shopperId)
-        .eq('designer_id', designerId)
-        .eq('design_id', designId)
-        .maybeSingle();
+    final existing = await retryTransient(
+      () => _client
+          .from('conversations')
+          .select('id')
+          .eq('shopper_id', shopperId)
+          .eq('designer_id', designerId)
+          .eq('design_id', designId)
+          .maybeSingle(),
+    );
     if (existing != null) return existing['id'] as String;
 
     final row = await _client
@@ -653,26 +695,30 @@ class ClosetXRepository {
   }
 
   Future<List<GuestInquiry>> loadGuestInquiries(String designerId) async {
-    final rows = await _client
-        .from('guest_inquiries')
-        .select(
-          'id, design_id, designer_id, guest_name, contact_info, '
-          'selected_size, message, is_resolved, created_at',
-        )
-        .eq('designer_id', designerId)
-        .order('created_at', ascending: false);
+    final rows = await retryTransient(
+      () => _client
+          .from('guest_inquiries')
+          .select(
+            'id, design_id, designer_id, guest_name, contact_info, '
+            'selected_size, message, is_resolved, created_at',
+          )
+          .eq('designer_id', designerId)
+          .order('created_at', ascending: false),
+    );
     return rows.map(GuestInquiry.fromRow).toList(growable: false);
   }
 
   Future<List<DesignQuestion>> loadDesignerQuestions(String designerId) async {
-    final rows = await _client
-        .from('design_questions')
-        .select(
-          'id, design_id, asker_name, question_text, designer_reply, replied_at, '
-          'created_at, designs!inner(designer_id)',
-        )
-        .eq('designs.designer_id', designerId)
-        .order('created_at', ascending: false);
+    final rows = await retryTransient(
+      () => _client
+          .from('design_questions')
+          .select(
+            'id, design_id, asker_name, question_text, designer_reply, replied_at, '
+            'created_at, designs!inner(designer_id)',
+          )
+          .eq('designs.designer_id', designerId)
+          .order('created_at', ascending: false),
+    );
     return rows.map(DesignQuestion.fromRow).toList(growable: false);
   }
 

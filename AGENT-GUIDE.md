@@ -94,6 +94,9 @@ Deploy:
 
 ## Hard rules / gotchas
 
+- Page and section loads use skeletons from `lib/widgets/skeletons.dart`, sized like the real content, never a centred spinner. Toggles and status changes update the UI first and revert with a toast if the server call fails.
+- Record every piece of work in `HANDOFF.md`.
+- Every new Supabase call uses `lib/utils/network.dart`: wrap reads and read-only RPCs in `retryTransient` (never writes), show errors with `friendlyNetworkError` / `ErrorState` (never `$error`), and keep form input when a write fails.
 - Never commit `supabase.env.json`, `android/key.properties`, or `android/closetx-upload-key.jks` (all gitignored). No `service_role` key in app, dashboard, or source.
 - The app exits at startup if `SUPABASE_URL` or `SUPABASE_ANON_KEY` is missing.
 - Do not rerun the base schema on a project that already has tables.
