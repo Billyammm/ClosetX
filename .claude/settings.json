@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./supabase.env.json)",
+      "Read(./**/*.env*)",
+      "Read(./android/key.properties)",
+      "Read(./android/closetx-upload-key.jks)"
+    ]
+  }
+}
