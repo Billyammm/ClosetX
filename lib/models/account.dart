@@ -52,6 +52,8 @@ class UserProfile {
     required this.designerStatus,
     this.designerRejectionReason,
     this.fitProfile,
+    this.avatarUrl,
+    this.avatarPath,
   });
 
   factory UserProfile.fromRow(Map<String, dynamic> row) => UserProfile(
@@ -66,11 +68,18 @@ class UserProfile {
             Map<String, dynamic>.from(row['fit_profile'] as Map),
           )
         : null,
+    avatarUrl: row['avatar_url'] as String?,
+    avatarPath: row['avatar_path'] as String?,
   );
 
   final String id;
   final String email;
   final String fullName;
+
+  /// Designer profile photo; the storage path is kept so a new one can
+  /// replace it.
+  final String? avatarUrl;
+  final String? avatarPath;
   final AccountRole role;
   final String designerStatus;
   final String? designerRejectionReason;
@@ -127,6 +136,11 @@ class Brand {
     this.instagramUrl,
     this.facebookUrl,
     this.externalShopUrl,
+    this.ownerId,
+    this.followerCount = 0,
+    this.isFollowing = false,
+    this.designerName,
+    this.designerPhotoUrl,
   });
 
   factory Brand.fromRow(Map<String, dynamic> row) => Brand(
@@ -139,6 +153,7 @@ class Brand {
     instagramUrl: row['instagram_url'] as String?,
     facebookUrl: row['facebook_url'] as String?,
     externalShopUrl: row['external_shop_url'] as String?,
+    ownerId: row['owner_id'] as String?,
   );
 
   final String id;
@@ -151,8 +166,43 @@ class Brand {
   final String? facebookUrl;
   final String? externalShopUrl;
 
+  /// The designer to message.
+  final String? ownerId;
+  final int followerCount;
+  final bool isFollowing;
+
+  /// Only loaded for the public profile.
+  final String? designerName;
+  final String? designerPhotoUrl;
+
   bool get hasLogo => logoUrl?.isNotEmpty ?? false;
+
+  Brand copyWith({
+    int? followerCount,
+    bool? isFollowing,
+    String? designerName,
+    String? designerPhotoUrl,
+  }) => Brand(
+    id: id,
+    name: name,
+    bio: bio,
+    location: location,
+    logoUrl: logoUrl,
+    logoPath: logoPath,
+    instagramUrl: instagramUrl,
+    facebookUrl: facebookUrl,
+    externalShopUrl: externalShopUrl,
+    ownerId: ownerId,
+    followerCount: followerCount ?? this.followerCount,
+    isFollowing: isFollowing ?? this.isFollowing,
+    designerName: designerName ?? this.designerName,
+    designerPhotoUrl: designerPhotoUrl ?? this.designerPhotoUrl,
+  );
 }
+
+/// How a signed-out visitor is known: a secret [token] that owns their
+/// threads, and the display [name] designers see.
+typedef GuestIdentity = ({String token, String name});
 
 class ChatMessage {
   const ChatMessage({
@@ -162,23 +212,35 @@ class ChatMessage {
     required this.message,
     required this.createdAt,
     this.selectedSize,
+    this.readAt,
   });
 
   factory ChatMessage.fromRow(Map<String, dynamic> row) => ChatMessage(
     id: row['id'] as String,
     conversationId: row['conversation_id'] as String,
-    senderId: row['sender_id'] as String,
+    senderId: row['sender_id'] as String?,
     message: row['message_text'] as String,
     createdAt: DateTime.parse(row['created_at'] as String),
     selectedSize: row['selected_size'] as String?,
+    readAt: row['read_at'] is String
+        ? DateTime.parse(row['read_at'] as String)
+        : null,
   );
 
   final String id;
   final String conversationId;
-  final String senderId;
+
+  /// Null when a guest sent it.
+  final String? senderId;
   final String message;
   final DateTime createdAt;
   final String? selectedSize;
+
+  /// When the recipient read it; null while only sent.
+  final DateTime? readAt;
+
+  /// Read by the recipient (double check) rather than only sent.
+  bool get isRead => readAt != null;
 }
 
 class Conversation {
@@ -192,11 +254,19 @@ class Conversation {
     this.shopperName,
     this.garmentTitle,
     this.lastMessage,
+    this.lastMessageAt,
+    this.deletedAt,
+    this.guestDisplayName,
+    this.isUnread = false,
   });
 
-  factory Conversation.fromRow(Map<String, dynamic> row) => Conversation(
+  /// [forDesigner] picks which side's unread flag and delete time apply.
+  factory Conversation.fromRow(
+    Map<String, dynamic> row, {
+    bool forDesigner = false,
+  }) => Conversation(
     id: row['id'] as String,
-    shopperId: row['shopper_id'] as String,
+    shopperId: row['shopper_id'] as String?,
     designerId: row['designer_id'] as String,
     updatedAt: row['updated_at'] is String
         ? DateTime.parse(row['updated_at'] as String)
@@ -206,17 +276,49 @@ class Conversation {
     shopperName: row['shopper_name'] as String?,
     garmentTitle: row['design_title'] as String?,
     lastMessage: row['last_message'] as String?,
+    lastMessageAt: _time(row['last_message_at']),
+    deletedAt: _time(
+      row[forDesigner ? 'designer_deleted_at' : 'shopper_deleted_at'],
+    ),
+    guestDisplayName: row['guest_display_name'] as String?,
+    isUnread: row[forDesigner ? 'designer_unread' : 'shopper_unread'] == true,
   );
 
+  static DateTime? _time(Object? value) =>
+      value is String ? DateTime.parse(value) : null;
+
   final String id;
-  final String shopperId;
+
+  /// Null for a guest thread.
+  final String? shopperId;
   final String designerId;
   final DateTime? updatedAt;
   final String? garmentId;
   final String? designerName;
   final String? shopperName;
   final String? garmentTitle;
+
+  /// Text of the newest message, the inbox preview.
   final String? lastMessage;
+
+  /// Null until the first message is sent.
+  final DateTime? lastMessageAt;
+
+  /// When the viewer deleted the thread from their inbox, if they did.
+  final DateTime? deletedAt;
+  final String? guestDisplayName;
+
+  /// Whether the viewer has not read the latest message.
+  final bool isUnread;
+
+  bool get isGuest => shopperId == null;
+
+  /// Has a message, and one newer than the viewer's delete.
+  bool get showsInInbox {
+    final last = lastMessageAt;
+    final deleted = deletedAt;
+    return last != null && (deleted == null || last.isAfter(deleted));
+  }
 }
 
 class DesignQuestion {

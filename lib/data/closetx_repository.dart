@@ -71,7 +71,7 @@ class NewDesign {
 
 class ClosetXRepository {
   static const _designColumns =
-      'id, designer_id, title, description, price, category, shirt_color, '
+      'id, designer_id, brand_id, title, description, price, category, shirt_color, '
       'thumbnail_url, thumbnail_path, front_image_url, back_image_url, '
       'front_image_path, back_image_path, is_published, review_status, '
       'rejection_reason, front_print_scale, front_print_offset_x, '
@@ -80,7 +80,7 @@ class ClosetXRepository {
       'fit_cut, impact_tag, is_made_to_order, size_chart, '
       'brands(name, logo_url, instagram_url, facebook_url, external_shop_url)';
   static const _brandColumns =
-      'id, name, bio, location, logo_url, logo_path, instagram_url, '
+      'id, owner_id, name, bio, location, logo_url, logo_path, instagram_url, '
       'facebook_url, external_shop_url';
 
   SupabaseClient get _client {
@@ -95,14 +95,15 @@ class ClosetXRepository {
   // Catalog
   // ---------------------------------------------------------------------------
 
-  Future<List<Garment>> loadPublishedDesigns() async {
-    final rows = await retryTransient(
-      () => _client
+  Future<List<Garment>> loadPublishedDesigns({String? brandId}) async {
+    final rows = await retryTransient(() {
+      var query = _client
           .from('designs')
           .select(_designColumns)
-          .eq('is_published', true)
-          .order('created_at', ascending: false),
-    );
+          .eq('is_published', true);
+      if (brandId != null) query = query.eq('brand_id', brandId);
+      return query.order('created_at', ascending: false);
+    });
     // Popularity is decoration: without it the catalog still shows.
     final saveCounts = await _optional(
       () => _client.rpc('get_published_design_save_counts'),
@@ -300,6 +301,7 @@ class ClosetXRepository {
       saveCount: saveCount,
       ratingAverage: ratingAverage,
       designerId: _optionalString(row['designer_id']),
+      brandId: _optionalString(row['brand_id']),
       genderTarget: _optionalString(row['gender_target']) ?? 'unisex',
       garmentTemplate: _optionalString(row['garment_template']) ?? 'tshirt',
       patternMode: _optionalString(row['pattern_mode']) ?? 'chest_graphic',
@@ -321,18 +323,58 @@ class ClosetXRepository {
   // Accounts
   // ---------------------------------------------------------------------------
 
+  static const _profileColumns =
+      'id, email, full_name, role, designer_status, '
+      'designer_rejection_reason, fit_profile, avatar_url, avatar_path';
+
   Future<UserProfile?> loadProfile(String userId) async {
     final row = await retryTransient(
       () => _client
           .from('profiles')
-          .select(
-            'id, email, full_name, role, designer_status, '
-            'designer_rejection_reason, fit_profile',
-          )
+          .select(_profileColumns)
           .eq('id', userId)
           .maybeSingle(),
     );
     return row == null ? null : UserProfile.fromRow(row);
+  }
+
+  /// Uploads [photo] and points the designer's profile at it. The file name
+  /// changes on every upload, so the public URL never serves a cached image.
+  /// Storage only accepts uploads from approved designers.
+  Future<UserProfile> updateDesignerProfilePhoto({
+    required UserProfile profile,
+    required DesignImage photo,
+  }) async {
+    final storage = _client.storage.from(designImagesBucket);
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final path = '${profile.id}/profile/avatar-$stamp.${photo.extension}';
+    await storage.uploadBinary(
+      path,
+      photo.bytes,
+      fileOptions: FileOptions(contentType: photo.mimeType),
+    );
+    try {
+      final row = await _client
+          .from('profiles')
+          .update({
+            'avatar_url': storage.getPublicUrl(path),
+            'avatar_path': path,
+          })
+          .eq('id', profile.id)
+          .select(_profileColumns)
+          .single();
+      final oldPath = profile.avatarPath;
+      if (oldPath != null && oldPath != path) {
+        await storage.remove([oldPath]).catchError((_) => <FileObject>[]);
+      }
+      return UserProfile.fromRow(row);
+    } catch (error) {
+      // After a network drop the row may already point at the new file.
+      if (!isTransientNetworkError(error)) {
+        await storage.remove([path]).catchError((_) => <FileObject>[]);
+      }
+      rethrow;
+    }
   }
 
   Future<List<DesignerNotification>> loadDesignerNotifications(
@@ -356,6 +398,14 @@ class ClosetXRepository {
         .from('designer_application_notifications')
         .update({'is_read': true})
         .eq('id', notificationId);
+  }
+
+  Future<void> markAllDesignerNotificationsRead(String designerId) async {
+    await _client
+        .from('designer_application_notifications')
+        .update({'is_read': true})
+        .eq('designer_id', designerId)
+        .eq('is_read', false);
   }
 
   RealtimeChannel subscribeToDesignerNotifications({
@@ -395,6 +445,75 @@ class ClosetXRepository {
           .maybeSingle(),
     );
     return row == null ? null : Brand.fromRow(row);
+  }
+
+  /// The public view of a brand. [userId] fills in whether they follow it.
+  Future<Brand> loadBrandProfile(String brandId, {String? userId}) async {
+    final row = await retryTransient(
+      () => _client
+          .from('brands')
+          .select(_brandColumns)
+          .eq('id', brandId)
+          .single(),
+    );
+    final count = await retryTransient(
+      () => _client.rpc(
+        'get_brand_follower_count',
+        params: {'p_brand_id': brandId},
+      ),
+    );
+    final follow = userId == null
+        ? null
+        : await retryTransient(
+            () => _client
+                .from('brand_follows')
+                .select('brand_id')
+                .eq('brand_id', brandId)
+                .eq('user_id', userId)
+                .maybeSingle(),
+          );
+    final designerName = await _optional(
+      () => _client.rpc(
+        'get_brand_designer_name',
+        params: {'p_brand_id': brandId},
+      ),
+    );
+    // Optional like the name: without it the page still loads.
+    final designerPhoto = await _optional(
+      () => _client.rpc(
+        'get_brand_designer_photo',
+        params: {'p_brand_id': brandId},
+      ),
+    );
+    return Brand.fromRow(row).copyWith(
+      designerName: designerName as String?,
+      designerPhotoUrl: designerPhoto as String?,
+      followerCount: (count as num).toInt(),
+      isFollowing: follow != null,
+    );
+  }
+
+  Future<void> setBrandFollowed({
+    required String userId,
+    required String brandId,
+    required bool isFollowing,
+  }) async {
+    if (isFollowing) {
+      try {
+        await _client.from('brand_follows').insert({
+          'user_id': userId,
+          'brand_id': brandId,
+        });
+      } on PostgrestException catch (error) {
+        if (error.code != '23505') rethrow;
+      }
+    } else {
+      await _client
+          .from('brand_follows')
+          .delete()
+          .eq('user_id', userId)
+          .eq('brand_id', brandId);
+    }
   }
 
   /// Creates or updates the designer's brand. A new [logo] replaces the
@@ -622,22 +741,41 @@ class ClosetXRepository {
     });
   }
 
+  /// Pass [shopperId] when signed in, otherwise [guest]. Without a [garment]
+  /// the thread is about the brand in general. A new thread stays out of both
+  /// inboxes until its first message.
   Future<String> createOrGetConversation({
-    required String shopperId,
+    String? shopperId,
+    GuestIdentity? guest,
     required String designerId,
-    required Garment garment,
+    Garment? garment,
   }) async {
-    final designId = _databaseDesignId(garment.id);
-    final existing = await retryTransient(
-      () => _client
+    final designId = garment == null ? null : _databaseDesignId(garment.id);
+    if (shopperId == null) {
+      final id = await _client.rpc(
+        'guest_open_conversation',
+        params: {
+          'p_token': guest!.token,
+          'p_name': guest.name,
+          'p_designer_id': designerId,
+          'p_design_id': designId,
+        },
+      );
+      return id as String;
+    }
+    final existing = await retryTransient(() {
+      final query = _client
           .from('conversations')
           .select('id')
           .eq('shopper_id', shopperId)
-          .eq('designer_id', designerId)
-          .eq('design_id', designId)
-          .maybeSingle(),
-    );
-    if (existing != null) return existing['id'] as String;
+          .eq('designer_id', designerId);
+      // Null design ids are not unique in Postgres, so take the first.
+      return (designId == null
+              ? query.isFilter('design_id', null)
+              : query.eq('design_id', designId))
+          .limit(1);
+    });
+    if (existing.isNotEmpty) return existing.first['id'] as String;
 
     final row = await _client
         .from('conversations')
@@ -651,15 +789,43 @@ class ClosetXRepository {
     return row['id'] as String;
   }
 
-  Stream<List<Conversation>> watchShopperConversations(String shopperId) =>
-      _client
-          .from('conversations')
-          .stream(primaryKey: ['id'])
-          .eq('shopper_id', shopperId)
-          .order('updated_at', ascending: false)
-          .map(
-            (rows) => rows.map(Conversation.fromRow).toList(growable: false),
-          );
+  Stream<List<Conversation>> watchShopperConversations(String shopperId) {
+    // Realtime rows cannot join, so brand names are looked up once each.
+    final brandNames = <String, String>{};
+    return _client
+        .from('conversations')
+        .stream(primaryKey: ['id'])
+        .eq('shopper_id', shopperId)
+        .order('updated_at', ascending: false)
+        .asyncMap((all) async {
+          // Realtime filters only on one column, so hide here.
+          final rows = all
+              .where((row) => Conversation.fromRow(row).showsInInbox)
+              .toList(growable: false);
+          final unknown = {
+            for (final row in rows) row['designer_id'] as String,
+          }.difference(brandNames.keys.toSet());
+          if (unknown.isNotEmpty) {
+            // A failed lookup keeps the inbox, with the fallback title.
+            final brands = await _optional(
+              () => _client
+                  .from('brands')
+                  .select('owner_id, name')
+                  .inFilter('owner_id', unknown.toList()),
+            );
+            for (final brand in brands ?? const <Map<String, dynamic>>[]) {
+              brandNames[brand['owner_id'] as String] = brand['name'] as String;
+            }
+          }
+          return [
+            for (final row in rows)
+              Conversation.fromRow({
+                ...row,
+                'designer_name': brandNames[row['designer_id']],
+              }),
+          ];
+        });
+  }
 
   Stream<List<Conversation>> watchDesignerConversations(String designerId) =>
       _client
@@ -668,44 +834,127 @@ class ClosetXRepository {
           .eq('designer_id', designerId)
           .order('updated_at', ascending: false)
           .map(
-            (rows) => rows.map(Conversation.fromRow).toList(growable: false),
+            (rows) => rows
+                .map((row) => Conversation.fromRow(row, forDesigner: true))
+                .where((conversation) => conversation.showsInInbox)
+                .toList(growable: false),
           );
 
   Stream<List<ChatMessage>> watchMessages(String conversationId) => _client
       .from('messages')
       .stream(primaryKey: ['id'])
       .eq('conversation_id', conversationId)
-      .order('created_at')
+      // Stream order() defaults to descending; chat reads oldest first.
+      .order('created_at', ascending: true)
       .map((rows) => rows.map(ChatMessage.fromRow).toList(growable: false));
+
+  // Guests cannot use Realtime (it needs table access), so they poll.
+  Stream<List<Conversation>> watchGuestConversations(
+    String token, {
+    Duration every = const Duration(seconds: 3),
+  }) => _poll(every: every, () async {
+    final rows = await _client.rpc(
+      'guest_list_conversations',
+      params: {'p_token': token},
+    );
+    return (rows as List)
+        .cast<Map<String, dynamic>>()
+        .map(Conversation.fromRow)
+        .toList(growable: false);
+  });
+
+  Stream<List<ChatMessage>> watchGuestMessages(
+    String token,
+    String conversationId,
+  ) => _poll(() async {
+    final rows = await _client.rpc(
+      'guest_load_messages',
+      params: {'p_token': token, 'p_conversation_id': conversationId},
+    );
+    return (rows as List)
+        .cast<Map<String, dynamic>>()
+        .map(ChatMessage.fromRow)
+        .toList(growable: false);
+  });
+
+  Stream<T> _poll<T>(
+    Future<T> Function() read, {
+    Duration every = const Duration(seconds: 3),
+  }) async* {
+    T? last;
+    while (true) {
+      try {
+        last = await retryTransient(read);
+      } catch (error) {
+        // After the first load, a dropped connection keeps the last result.
+        if (last == null || !isTransientNetworkError(error)) rethrow;
+      }
+      // Yielding on every pass is also where a cancelled stream stops.
+      yield last as T;
+      await Future<void>.delayed(every);
+    }
+  }
+
+  /// Marks the caller's side only. Pass [guest] when signed out. Marking read
+  /// also stamps `read_at` on the messages the caller received, which reaches
+  /// the sender through Realtime (signed in) or the next poll (guest).
+  Future<void> setConversationUnread(
+    String conversationId,
+    bool unread, {
+    GuestIdentity? guest,
+  }) async {
+    await _client.rpc(
+      guest == null
+          ? 'set_conversation_unread'
+          : 'guest_set_conversation_unread',
+      params: {
+        'p_token': ?guest?.token,
+        'p_conversation_id': conversationId,
+        'p_unread': unread,
+      },
+    );
+  }
+
+  /// Hides the thread and its messages so far from the caller only; the
+  /// other side keeps theirs. A newer message brings it back.
+  Future<void> deleteConversation(
+    String conversationId, {
+    GuestIdentity? guest,
+  }) async {
+    await _client.rpc(
+      guest == null ? 'hide_conversation' : 'guest_delete_conversation',
+      params: {'p_token': ?guest?.token, 'p_conversation_id': conversationId},
+    );
+  }
 
   Future<void> sendMessage({
     required String conversationId,
-    required String senderId,
+    String? senderId,
+    GuestIdentity? guest,
     required String message,
     String? selectedSize,
   }) async {
     final text = message.trim();
     if (text.isEmpty) throw ArgumentError.value(message, 'message');
+    if (senderId == null) {
+      await _client.rpc(
+        'guest_send_message',
+        params: {
+          'p_token': guest!.token,
+          'p_name': guest.name,
+          'p_conversation_id': conversationId,
+          'p_message': text,
+          'p_selected_size': selectedSize,
+        },
+      );
+      return;
+    }
     await _client.from('messages').insert({
       'conversation_id': conversationId,
       'sender_id': senderId,
       'message_text': text,
       'selected_size': selectedSize,
     });
-  }
-
-  Future<List<GuestInquiry>> loadGuestInquiries(String designerId) async {
-    final rows = await retryTransient(
-      () => _client
-          .from('guest_inquiries')
-          .select(
-            'id, design_id, designer_id, guest_name, contact_info, '
-            'selected_size, message, is_resolved, created_at',
-          )
-          .eq('designer_id', designerId)
-          .order('created_at', ascending: false),
-    );
-    return rows.map(GuestInquiry.fromRow).toList(growable: false);
   }
 
   Future<List<DesignQuestion>> loadDesignerQuestions(String designerId) async {
@@ -720,31 +969,6 @@ class ClosetXRepository {
           .order('created_at', ascending: false),
     );
     return rows.map(DesignQuestion.fromRow).toList(growable: false);
-  }
-
-  Future<void> submitGuestInquiry({
-    required String designId,
-    required String designerId,
-    required String name,
-    required String contact,
-    required String message,
-    String? selectedSize,
-  }) async {
-    await _client.from('guest_inquiries').insert({
-      'design_id': _databaseDesignId(designId),
-      'designer_id': designerId,
-      'guest_name': name.trim(),
-      'contact_info': contact.trim(),
-      'selected_size': selectedSize,
-      'message': message.trim(),
-    });
-  }
-
-  Future<void> resolveGuestInquiry(String inquiryId) async {
-    await _client
-        .from('guest_inquiries')
-        .update({'is_resolved': true})
-        .eq('id', inquiryId);
   }
 
   Stream<List<DesignQuestion>> watchDesignQuestions(String designId) => _client

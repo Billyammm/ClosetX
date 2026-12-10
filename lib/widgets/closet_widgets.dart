@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/garment.dart';
+import '../screens/brand_profile_screen.dart';
 import '../state/closet_store.dart';
 import '../theme.dart';
 import '../utils/network.dart';
@@ -85,7 +86,7 @@ class BrandLogo extends StatelessWidget {
   }
 }
 
-/// Brand logo followed by the brand name.
+/// Brand logo and name. Taps open the brand unless [linkBrand] is false.
 class BrandTag extends StatelessWidget {
   const BrandTag({
     required this.garment,
@@ -96,16 +97,20 @@ class BrandTag extends StatelessWidget {
       fontWeight: FontWeight.w700,
       letterSpacing: 1,
     ),
+    this.linkBrand = true,
     super.key,
   });
 
   final Garment garment;
+  final bool linkBrand;
   final double logoSize;
   final TextStyle style;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    final brandId = linkBrand ? garment.brandId : null;
+    final large = logoSize >= 30;
+    final tag = Row(
       children: [
         BrandLogo(
           name: garment.designer,
@@ -121,7 +126,27 @@ class BrandTag extends StatelessWidget {
             style: style,
           ),
         ),
+        if (large && brandId != null)
+          Icon(Icons.chevron_right_rounded, color: style.color),
       ],
+    );
+    // Padded either way, so linked and unlinked tags are the same height.
+    final padded = Padding(
+      padding: EdgeInsets.symmetric(vertical: large ? 9 : 5),
+      child: tag,
+    );
+    if (brandId == null) return padded;
+    return Semantics(
+      button: true,
+      hint: 'View brand',
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => BrandProfileScreen(brandId: brandId),
+          ),
+        ),
+        child: padded,
+      ),
     );
   }
 }
@@ -133,6 +158,7 @@ class GarmentCard extends StatelessWidget {
     required this.onSave,
     required this.onTap,
     this.showSaveButton = true,
+    this.linkBrand = true,
     super.key,
   });
 
@@ -141,6 +167,7 @@ class GarmentCard extends StatelessWidget {
   final VoidCallback onSave;
   final VoidCallback onTap;
   final bool showSaveButton;
+  final bool linkBrand;
 
   @override
   Widget build(BuildContext context) {
@@ -248,9 +275,8 @@ class GarmentCard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 9),
-          BrandTag(garment: garment),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
+          BrandTag(garment: garment, linkBrand: linkBrand),
           Text(
             garment.name,
             maxLines: 1,

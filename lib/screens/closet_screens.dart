@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -236,6 +238,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     }
   }
 
+  bool _openingChat = false;
+
   Future<void> _messageDesigner() async {
     final garment = widget.garment;
     final designerId = garment.designerId;
@@ -245,45 +249,16 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       );
       return;
     }
-    final session = SessionScope.of(context);
-    if (!session.isSignedIn) {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => _GuestInquirySheet(
-          garment: garment,
-          selectedSize: _selectedSize,
-          repository: _repository,
-        ),
-      );
-      return;
-    }
-    if (!session.isShopper) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Only shopper accounts can start chats.')),
-      );
-      return;
-    }
-    try {
-      final conversationId = await _repository.createOrGetConversation(
-        shopperId: session.userId!,
-        designerId: designerId,
-        garment: garment,
-      );
-      if (!mounted) return;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => ChatThreadScreen(
-            conversationId: conversationId,
-            garment: garment,
-            selectedSize: _selectedSize,
-            title: 'Message ${garment.designer}',
-          ),
-        ),
-      );
-    } catch (error) {
-      if (mounted) _showError(error);
-    }
+    if (_openingChat) return;
+    _openingChat = true;
+    await openDesignerChat(
+      context,
+      designerId: designerId,
+      designerName: garment.designer,
+      garment: garment,
+      selectedSize: _selectedSize,
+    );
+    _openingChat = false;
   }
 
   Future<void> _askPublicQuestion() async {
@@ -592,7 +567,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 22, 20, 24),
+              // 8px less on top offsets the taller, tappable brand row.
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -606,7 +582,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                       letterSpacing: 1.3,
                     ),
                   ),
-                  const SizedBox(height: 10),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1065,150 +1040,6 @@ class _PublicProductQuestions extends StatelessWidget {
   }
 }
 
-class _GuestInquirySheet extends StatefulWidget {
-  const _GuestInquirySheet({
-    required this.garment,
-    required this.selectedSize,
-    required this.repository,
-  });
-
-  final Garment garment;
-  final String selectedSize;
-  final ClosetXRepository repository;
-
-  @override
-  State<_GuestInquirySheet> createState() => _GuestInquirySheetState();
-}
-
-class _GuestInquirySheetState extends State<_GuestInquirySheet> {
-  final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _contactController = TextEditingController();
-  final _messageController = TextEditingController();
-  bool _sending = false;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _contactController.dispose();
-    _messageController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    final designerId = widget.garment.designerId;
-    if (designerId == null) return;
-    setState(() => _sending = true);
-    try {
-      await widget.repository.submitGuestInquiry(
-        designId: widget.garment.id,
-        designerId: designerId,
-        name: _nameController.text,
-        contact: _contactController.text,
-        selectedSize: widget.selectedSize,
-        message: _messageController.text,
-      );
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Your inquiry was sent to the designer.')),
-      );
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(friendlyNetworkError(error))));
-      }
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
-      ),
-      child: Form(
-        key: _formKey,
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Text('Ask ${widget.garment.designer}', style: headingStyle(22)),
-            const SizedBox(height: 6),
-            Text(
-              '${widget.garment.name} · Size ${widget.selectedSize}',
-              style: const TextStyle(color: muted),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _nameController,
-              maxLength: 80,
-              decoration: const InputDecoration(labelText: 'Name'),
-              validator: (value) => _validateField(
-                value,
-                minLength: 1,
-                maxLength: 80,
-                label: 'Name',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _contactController,
-              maxLength: 120,
-              decoration: const InputDecoration(
-                labelText: 'Contact email or social handle',
-              ),
-              validator: (value) => _validateField(
-                value,
-                minLength: 3,
-                maxLength: 120,
-                label: 'Contact',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _messageController,
-              minLines: 3,
-              maxLines: 5,
-              maxLength: 1000,
-              decoration: const InputDecoration(labelText: 'Message'),
-              validator: (value) => _validateField(
-                value,
-                minLength: 2,
-                maxLength: 1000,
-                label: 'Message',
-              ),
-            ),
-            const SizedBox(height: 14),
-            FilledButton(
-              onPressed: _sending ? null : _submit,
-              child: Text(_sending ? 'Sending…' : 'Send inquiry'),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  String? _validateField(
-    String? value, {
-    required int minLength,
-    required int maxLength,
-    required String label,
-  }) {
-    final text = value?.trim() ?? '';
-    if (text.length < minLength) return '$label is too short.';
-    if (text.length > maxLength) return '$label is too long.';
-    return null;
-  }
-}
-
 class _DesignReviews extends StatelessWidget {
   const _DesignReviews({
     required this.reviews,
@@ -1647,6 +1478,16 @@ class _ImpactRow extends StatelessWidget {
   }
 }
 
+/// Asks the main shell to show a bottom tab, keeping the bar visible.
+class ShowTabNotification extends Notification {
+  const ShowTabNotification(this.index);
+
+  final int index;
+}
+
+/// Bottom tab index of My Designs (designer) and Saved (shopper or guest).
+const _studioOrSavedTab = 2;
+
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
@@ -1672,6 +1513,7 @@ class ProfileScreen extends StatelessWidget {
         Text('Your style,\nyour way.', style: headingStyle(31)),
         const SizedBox(height: 25),
         const _AccountCard(),
+        const SizedBox(height: 8),
         if (!isDesigner)
           _ProfileOption(
             icon: Icons.straighten_rounded,
@@ -1679,15 +1521,6 @@ class ProfileScreen extends StatelessWidget {
             subtitle: 'Set body measurements for size recommendations',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const FitProfileScreen()),
-            ),
-          ),
-        if (session.isSignedIn)
-          _ProfileOption(
-            icon: Icons.forum_outlined,
-            title: 'Inbox / Messages',
-            subtitle: 'Continue conversations with local designers',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const InboxScreen()),
             ),
           ),
         if (session.profile?.isDesigner == true)
@@ -1710,22 +1543,17 @@ class ProfileScreen extends StatelessWidget {
               icon: Icons.checkroom_outlined,
               title: 'My Designs',
               subtitle: 'Manage your uploaded designs',
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const DesignerStudioScreen(),
-                ),
-              ),
+              onTap: () => const ShowTabNotification(
+                _studioOrSavedTab,
+              ).dispatch(context),
             ),
         ] else ...[
           _ProfileOption(
             icon: Icons.bookmark_border_rounded,
             title: 'Saved pieces',
             subtitle: '${store.savedGarments.length} in your edit',
-            onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Open Saved from the bottom navigation.'),
-              ),
-            ),
+            onTap: () =>
+                const ShowTabNotification(_studioOrSavedTab).dispatch(context),
           ),
           _ProfileOption(
             icon: Icons.bookmark_add_outlined,
@@ -1802,6 +1630,129 @@ class _ProfileOption extends StatelessWidget {
   }
 }
 
+/// Round monogram, or [photo] when there is one.
+class _ProfileAvatar extends StatelessWidget {
+  const _ProfileAvatar({required this.title, this.photo});
+
+  final String title;
+  final ImageProvider? photo;
+
+  @override
+  Widget build(BuildContext context) => CircleAvatar(
+    radius: 28,
+    backgroundColor: sage,
+    foregroundImage: photo,
+    // A photo that fails to load falls back to the monogram underneath.
+    onForegroundImageError: photo == null ? null : (_, _) {},
+    child: title.isEmpty
+        ? const Icon(Icons.person_outline_rounded, color: ink)
+        : ExcludeSemantics(
+            child: Text(
+              title.characters.first.toUpperCase(),
+              style: headingStyle(24),
+            ),
+          ),
+  );
+}
+
+/// The designer's avatar: tap to upload or change their profile photo.
+class _DesignerPhotoButton extends StatefulWidget {
+  const _DesignerPhotoButton({required this.profile, required this.title});
+
+  final UserProfile profile;
+  final String title;
+
+  @override
+  State<_DesignerPhotoButton> createState() => _DesignerPhotoButtonState();
+}
+
+class _DesignerPhotoButtonState extends State<_DesignerPhotoButton> {
+  /// The picked image, shown while it uploads.
+  Uint8List? _uploading;
+
+  Future<void> _change() async {
+    final session = SessionScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final photo = await pickProfilePhoto(context);
+    if (photo == null || !mounted) return;
+    setState(() => _uploading = photo.bytes);
+    try {
+      await session.updateDesignerPhoto(photo);
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(friendlyNetworkError(error))),
+      );
+    } finally {
+      if (mounted) setState(() => _uploading = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uploading = _uploading;
+    final url = widget.profile.avatarUrl;
+    final hasPhoto = url != null && url.isNotEmpty;
+    return Semantics(
+      button: true,
+      label: hasPhoto ? 'Change profile photo' : 'Add profile photo',
+      child: Tooltip(
+        message: hasPhoto ? 'Change profile photo' : 'Add profile photo',
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: uploading == null ? _change : null,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              _ProfileAvatar(
+                title: widget.title,
+                photo: uploading != null
+                    ? MemoryImage(uploading)
+                    : hasPhoto
+                    ? NetworkImage(url)
+                    : null,
+              ),
+              if (uploading != null)
+                const Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0x66000000),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                        semanticsLabel: 'Uploading photo',
+                      ),
+                    ),
+                  ),
+                ),
+              Positioned(
+                right: -2,
+                bottom: -2,
+                child: Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: ink,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                  child: const Icon(
+                    Icons.photo_camera_outlined,
+                    size: 13,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AccountCard extends StatelessWidget {
   const _AccountCard();
 
@@ -1844,27 +1795,34 @@ class _AccountCard extends StatelessWidget {
     final profile = session.profile;
     final signedIn = session.isSignedIn;
 
+    final guestName = session.guestName;
+
+    // An empty title shows a skeleton while the name loads.
     final String title;
-    final String subtitle;
+    final String? role;
+    final String detail;
     if (!signedIn) {
-      title = 'Welcome to ClosetX';
-      subtitle = 'Sign in to shop or open your brand';
+      title = guestName ?? '';
+      role = 'Guest';
+      detail = 'Guest session · Saved on this device';
     } else if (profile == null) {
-      // An empty title while loading shows a skeleton pill instead.
       title = session.isLoading ? '' : 'Signed in';
-      subtitle = session.loadError == null
+      role = null;
+      detail = session.loadError == null
           ? ''
           : friendlyNetworkError(session.loadError!);
+    } else if (profile.isDesigner) {
+      title = profile.displayName;
+      role = 'Designer';
+      detail = switch (profile.designerStatus) {
+        'approved' => session.brand?.name ?? '',
+        'rejected' => 'Application not approved',
+        _ => 'Application pending review',
+      };
     } else {
       title = profile.displayName;
-      subtitle = profile.isDesigner
-          ? switch (profile.designerStatus) {
-              'approved' =>
-                'Designer${session.brand == null ? '' : ' · ${session.brand!.name}'}',
-              'rejected' => 'Designer application not approved',
-              _ => 'Designer application pending review',
-            }
-          : 'Shopper · ${profile.email}';
+      role = 'Shopper';
+      detail = profile.email;
     }
 
     return Container(
@@ -1874,59 +1832,104 @@ class _AccountCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: line),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: sage,
-            child: Icon(
-              profile?.isDesigner == true
-                  ? Icons.design_services_outlined
-                  : Icons.person_outline_rounded,
-              color: ink,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (title.isEmpty)
-                  const Shimmer(child: TextBone(15, width: 140))
-                else
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: ink,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
+          Row(
+            children: [
+              // Storage accepts photos only from approved designers.
+              if (profile?.isApprovedDesigner == true)
+                _DesignerPhotoButton(profile: profile!, title: title)
+              else
+                _ProfileAvatar(title: title),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (title.isEmpty)
+                      const Shimmer(child: TextBone(16, width: 140))
+                    else
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: ink,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                          if (!signedIn && guestName != null)
+                            IconButton(
+                              tooltip: 'Change guest name',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  showGuestNameDialog(context, guestName),
+                              icon: const Icon(
+                                Icons.edit_outlined,
+                                size: 18,
+                                color: muted,
+                              ),
+                            ),
+                        ],
+                      ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (role != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: sage,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              role,
+                              style: const TextStyle(
+                                color: ink,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        if (detail.isNotEmpty)
+                          Text(
+                            detail,
+                            style: const TextStyle(color: muted, fontSize: 12),
+                          ),
+                      ],
                     ),
-                  ),
-                if (subtitle.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(color: muted, fontSize: 12),
-                  ),
-                ],
-              ],
-            ),
+                  ],
+                ),
+              ),
+              if (signedIn && session.loadError != null)
+                IconButton(
+                  tooltip: 'Retry',
+                  onPressed: session.refresh,
+                  icon: const Icon(Icons.refresh_rounded, color: accent),
+                ),
+            ],
           ),
-          if (signedIn && session.loadError != null)
-            IconButton(
-              tooltip: 'Retry',
-              onPressed: session.refresh,
-              icon: const Icon(Icons.refresh_rounded, color: accent),
-            ),
+          const SizedBox(height: 16),
           if (signedIn)
-            IconButton(
-              tooltip: 'Sign out',
+            OutlinedButton.icon(
               onPressed: () => _confirmSignOut(context),
-              icon: const Icon(Icons.logout_rounded, color: muted),
+              icon: const Icon(Icons.logout_rounded, size: 18),
+              label: const Text('Sign out'),
             )
           else
-            IconButton(
-              tooltip: 'Sign in',
+            FilledButton.icon(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (routeContext) => LoginScreen(
@@ -1934,7 +1937,8 @@ class _AccountCard extends StatelessWidget {
                   ),
                 ),
               ),
-              icon: const Icon(Icons.login_rounded, color: accent),
+              icon: const Icon(Icons.login_rounded, size: 18),
+              label: const Text('Sign in or create account'),
             ),
         ],
       ),
@@ -2028,13 +2032,15 @@ class _DesignerSection extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           FilledButton.icon(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => brand == null
-                    ? const BrandEditorScreen()
-                    : const DesignerStudioScreen(),
-              ),
-            ),
+            onPressed: () => brand == null
+                ? Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const BrandEditorScreen(),
+                    ),
+                  )
+                : const ShowTabNotification(
+                    _studioOrSavedTab,
+                  ).dispatch(context),
             style: FilledButton.styleFrom(
               backgroundColor: ink,
               foregroundColor: Colors.white,

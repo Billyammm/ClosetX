@@ -15,7 +15,6 @@ import '../widgets/closet_widgets.dart';
 import '../widgets/skeletons.dart';
 import 'account_screens.dart';
 import 'closet_screens.dart';
-import 'messaging_screens.dart';
 
 class DiscoverScreen extends StatefulWidget {
   const DiscoverScreen({super.key});
@@ -176,16 +175,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   ),
                   icon: const Icon(Icons.search_rounded),
                 ),
-                if (SessionScope.of(context).isSignedIn)
-                  IconButton(
-                    tooltip: 'Inbox / Messages',
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const InboxScreen(),
-                      ),
-                    ),
-                    icon: const Icon(Icons.forum_outlined),
-                  ),
                 if (SessionScope.of(context).profile?.isDesigner == true)
                   const DesignerNotificationsButton(),
                 CartCountButton(
@@ -638,7 +627,7 @@ class _DesignerNotificationsButtonState
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _DesignerNotificationHistory(
+      builder: (_) => DesignerNotificationHistory(
         designerId: designerId,
         repository: _repository,
         onChanged: _loadNotifications,
@@ -696,11 +685,13 @@ class _DesignerNotificationsButtonState
   }
 }
 
-class _DesignerNotificationHistory extends StatefulWidget {
-  const _DesignerNotificationHistory({
+/// The designer's notification sheet: latest five first, the rest on request.
+class DesignerNotificationHistory extends StatefulWidget {
+  const DesignerNotificationHistory({
     required this.designerId,
     required this.repository,
     required this.onChanged,
+    super.key,
   });
 
   final String designerId;
@@ -708,15 +699,18 @@ class _DesignerNotificationHistory extends StatefulWidget {
   final Future<void> Function() onChanged;
 
   @override
-  State<_DesignerNotificationHistory> createState() =>
+  State<DesignerNotificationHistory> createState() =>
       _DesignerNotificationHistoryState();
 }
 
 class _DesignerNotificationHistoryState
-    extends State<_DesignerNotificationHistory> {
+    extends State<DesignerNotificationHistory> {
+  static const _collapsedCount = 5;
+
   List<DesignerNotification> _notifications = const [];
   Object? _error;
   bool _isLoading = true;
+  bool _expanded = false;
 
   @override
   void initState() {
@@ -759,25 +753,69 @@ class _DesignerNotificationHistoryState
     }
   }
 
+  Future<void> _markAllRead() async {
+    final before = _notifications;
+    setState(() {
+      _notifications = [for (final item in before) _withRead(item, true)];
+    });
+    try {
+      await widget.repository.markAllDesignerNotificationsRead(
+        widget.designerId,
+      );
+      if (mounted) await widget.onChanged();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _notifications = before);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(friendlyNetworkError(error))));
+    }
+  }
+
+  static DesignerNotification _withRead(
+    DesignerNotification item,
+    bool isRead,
+  ) => DesignerNotification(
+    id: item.id,
+    type: item.type,
+    status: item.status,
+    createdAt: item.createdAt,
+    isRead: isRead,
+    rejectionReason: item.rejectionReason,
+    designTitle: item.designTitle,
+  );
+
   void _setRead(DesignerNotification notification, bool isRead) {
     setState(() {
       _notifications = [
         for (final item in _notifications)
-          if (item.id == notification.id)
-            DesignerNotification(
-              id: item.id,
-              type: item.type,
-              status: item.status,
-              createdAt: item.createdAt,
-              isRead: isRead,
-              rejectionReason: item.rejectionReason,
-              designTitle: item.designTitle,
-            )
-          else
-            item,
+          item.id == notification.id ? _withRead(item, isRead) : item,
       ];
     });
   }
+
+  /// Older ones beyond the first five; zero once there are five or fewer.
+  int get _hiddenCount => _notifications.length > _collapsedCount
+      ? _notifications.length - _collapsedCount
+      : 0;
+
+  int get _visibleCount =>
+      _expanded ? _notifications.length : _notifications.length - _hiddenCount;
+
+  Widget _toggle() => Center(
+    child: TextButton.icon(
+      onPressed: () => setState(() => _expanded = !_expanded),
+      icon: Icon(
+        _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+      ),
+      label: Text(
+        _expanded
+            ? 'Show less'
+            : 'Show $_hiddenCount older '
+                  '${_hiddenCount == 1 ? 'notification' : 'notifications'}',
+      ),
+    ),
+  );
 
   String _formatDate(DateTime date) {
     final local = date.toLocal();
@@ -815,6 +853,13 @@ class _DesignerNotificationHistoryState
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Mark all as read',
+                    onPressed: _notifications.any((item) => !item.isRead)
+                        ? _markAllRead
+                        : null,
+                    icon: const Icon(Icons.done_all_rounded),
                   ),
                   IconButton(
                     tooltip: 'Close',
@@ -862,9 +907,10 @@ class _DesignerNotificationHistoryState
                     )
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-                      itemCount: _notifications.length,
+                      itemCount: _visibleCount + (_hiddenCount > 0 ? 1 : 0),
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
+                        if (index == _visibleCount) return _toggle();
                         final notification = _notifications[index];
                         final isSaved = notification.isDesignSaved;
                         final isDesignReview =

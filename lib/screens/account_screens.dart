@@ -84,14 +84,15 @@ void _showMessage(BuildContext context, String message) {
 
 const _maxImageBytes = 10 * 1024 * 1024;
 
-/// Lets the designer pick a PNG, JPEG or WebP up to 10 MB from the gallery.
+/// Lets the designer pick a PNG, JPEG or WebP up to 10 MB.
 Future<DesignImage?> _pickImage(
   BuildContext context,
   ImagePicker picker, {
   double maxDimension = 2048,
+  ImageSource source = ImageSource.gallery,
 }) async {
   final file = await picker.pickImage(
-    source: ImageSource.gallery,
+    source: source,
     maxWidth: maxDimension,
     maxHeight: maxDimension,
   );
@@ -115,6 +116,32 @@ Future<DesignImage?> _pickImage(
     return null;
   }
   return DesignImage(bytes: bytes, fileName: file.name, mimeType: mimeType);
+}
+
+/// Asks gallery or camera, then picks a square-ish profile photo.
+Future<DesignImage?> pickProfilePhoto(BuildContext context) async {
+  final source = await showModalBottomSheet<ImageSource>(
+    context: context,
+    builder: (sheetContext) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Choose from gallery'),
+            onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text('Take a photo'),
+            onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (source == null || !context.mounted) return null;
+  return _pickImage(context, ImagePicker(), maxDimension: 512, source: source);
 }
 
 /// Reloads the public catalog after a designer changes their designs.

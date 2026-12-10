@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/closetx_repository.dart';
@@ -58,6 +60,8 @@ class LoginFailure implements Exception {
 class SessionStore extends ChangeNotifier {
   SessionStore({ClosetXRepository? repository})
     : _repository = repository ?? ClosetXRepository() {
+    // A failure here is retried by the next ensureGuestIdentity call.
+    ensureGuestIdentity().ignore();
     final client = supabaseClient;
     if (client == null) return;
     _authSubscription = client.auth.onAuthStateChange.listen(
@@ -87,6 +91,57 @@ class SessionStore extends ChangeNotifier {
   bool get isShopper => _profile?.role == AccountRole.shopper;
   bool get needsGoogleRoleSelection => _needsGoogleRoleSelection;
 
+  static const _guestNameKey = 'closetx.guest_name';
+  static const _guestTokenKey = 'closetx.guest_token';
+  Future<void>? _guestLoad;
+  GuestIdentity? _guest;
+
+  /// Null until loaded from the device.
+  String? get guestName => _guest?.name;
+
+  /// Loads this device's guest identity, creating it on first use.
+  Future<GuestIdentity> ensureGuestIdentity() async {
+    try {
+      await (_guestLoad ??= _loadGuestIdentity());
+    } catch (_) {
+      _guestLoad = null;
+      rethrow;
+    }
+    return _guest!;
+  }
+
+  Future<void> _loadGuestIdentity() async {
+    final preferences = await SharedPreferences.getInstance();
+    var name = preferences.getString(_guestNameKey);
+    var token = preferences.getString(_guestTokenKey);
+    final random = Random.secure();
+    if (name == null) {
+      name = 'guest${100000 + random.nextInt(900000)}';
+      await preferences.setString(_guestNameKey, name);
+    }
+    if (token == null) {
+      token = base64UrlEncode(List.generate(32, (_) => random.nextInt(256)));
+      await preferences.setString(_guestTokenKey, token);
+    }
+    _guest = (token: token, name: name);
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> updateGuestDisplayName(String name) async {
+    if (isSignedIn) {
+      throw const AuthException('Only guests can change their guest name.');
+    }
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed.length > 60) {
+      throw ArgumentError.value(name, 'name', 'Use 1 to 60 characters.');
+    }
+    final guest = await ensureGuestIdentity();
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_guestNameKey, trimmed);
+    _guest = (token: guest.token, name: trimmed);
+    notifyListeners();
+  }
+
   Future<void> ensureProfileLoaded() async {
     if (_userId != null && _profile == null) await refresh();
   }
@@ -104,6 +159,20 @@ class SessionStore extends ChangeNotifier {
     _brand = null;
     notifyListeners();
     if (user != null) await refresh();
+  }
+
+  /// Uploads a new profile photo for the signed-in designer. Throws on
+  /// failure, leaving the current photo in place.
+  Future<void> updateDesignerPhoto(DesignImage photo) async {
+    final profile = _profile;
+    if (profile == null) throw StateError('No profile loaded.');
+    final updated = await _repository.updateDesignerProfilePhoto(
+      profile: profile,
+      photo: photo,
+    );
+    if (_disposed || _profile?.id != updated.id) return;
+    _profile = updated;
+    notifyListeners();
   }
 
   Future<void> refresh() async {
@@ -343,8 +412,11 @@ class SessionStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _disposed = false;
+
   @override
   void dispose() {
+    _disposed = true;
     _authSubscription?.cancel();
     super.dispose();
   }

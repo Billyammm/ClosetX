@@ -62,6 +62,7 @@ class Garment {
     this.shirtColorHex,
     this.designerLogoUrl,
     this.designerId,
+    this.brandId,
     this.genderTarget = 'unisex',
     this.garmentTemplate = 'tshirt',
     this.patternMode = 'chest_graphic',
@@ -100,6 +101,7 @@ class Garment {
 
   /// Supabase profile ID of the designer who uploaded this design.
   final String? designerId;
+  final String? brandId;
   final String genderTarget;
   final String garmentTemplate;
   final String patternMode;

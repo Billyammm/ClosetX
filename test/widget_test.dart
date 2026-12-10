@@ -53,6 +53,14 @@ void main() {
     );
   });
 
+  // The tab PageView is a horizontal Scrollable too; Discover scrolls down.
+  final verticalScrollable = find
+      .byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      )
+      .first;
+
   testWidgets('ClosetX showroom and navigation render', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
     await tester.tap(find.text('Continue browsing as a guest'));
@@ -62,14 +70,14 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Featured designs'),
       300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: verticalScrollable,
     );
     expect(find.text('Featured designs'), findsOneWidget);
     if (!isSupabaseConfigured) {
       await tester.scrollUntilVisible(
         find.text('No designs available yet'),
         300,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: verticalScrollable,
       );
       expect(find.text('No designs available yet'), findsOneWidget);
       expect(find.textContaining('dart-define-from-file'), findsNothing);
@@ -92,6 +100,48 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Saved pieces'), findsOneWidget);
+    expect(find.text('Your edit is waiting'), findsOneWidget);
+  });
+
+  int selectedTab(WidgetTester tester) =>
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
+
+  testWidgets('swiping moves between tabs and updates the bar', (tester) async {
+    await tester.pumpWidget(const ClosetXApp());
+    await tester.tap(find.text('Continue browsing as a guest'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Browse'));
+    await tester.pumpAndSettle();
+    expect(selectedTab(tester), 1);
+
+    await tester.fling(find.byType(PageView), const Offset(-400, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(selectedTab(tester), 2);
+    expect(find.text('Your edit is waiting'), findsOneWidget);
+
+    await tester.fling(find.byType(PageView), const Offset(400, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(selectedTab(tester), 1);
+  });
+
+  testWidgets('Saved pieces in Profile opens the Saved tab', (tester) async {
+    await tester.pumpWidget(const ClosetXApp());
+    await tester.tap(find.text('Continue browsing as a guest'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Saved pieces'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('Saved pieces'));
+    await tester.pumpAndSettle();
+
+    expect(selectedTab(tester), 2);
+    expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('Your edit is waiting'), findsOneWidget);
   });
 }

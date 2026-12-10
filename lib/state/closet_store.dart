@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../models/account.dart';
 import '../models/garment.dart';
 import '../utils/network.dart';
 
@@ -87,6 +88,40 @@ class ClosetStore extends ChangeNotifier {
       rethrow;
     } finally {
       _savingIds.remove(garment.id);
+    }
+  }
+
+  final Map<String, Brand> _brands = {};
+  final Set<String> _followPendingIds = {};
+
+  Brand? brandProfile(String brandId) => _brands[brandId];
+
+  void setBrandProfile(Brand brand) {
+    _brands[brand.id] = brand;
+    notifyListeners();
+  }
+
+  /// Like [toggleSavedOptimistic], for following a loaded brand.
+  Future<void> toggleFollowOptimistic(
+    String brandId,
+    Future<void> Function(bool isFollowing) commit,
+  ) async {
+    final before = _brands[brandId];
+    if (before == null || !_followPendingIds.add(brandId)) return;
+    final follow = !before.isFollowing;
+    setBrandProfile(
+      before.copyWith(
+        isFollowing: follow,
+        followerCount: before.followerCount + (follow ? 1 : -1),
+      ),
+    );
+    try {
+      await commit(follow);
+    } catch (_) {
+      setBrandProfile(before);
+      rethrow;
+    } finally {
+      _followPendingIds.remove(brandId);
     }
   }
 

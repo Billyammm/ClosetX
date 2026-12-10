@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'screens/account_screens.dart';
 import 'screens/closet_screens.dart';
 import 'screens/discover_screen.dart';
+import 'screens/messaging_screens.dart';
 import 'state/closet_store.dart';
 import 'state/session_store.dart';
 import 'theme.dart';
@@ -66,11 +67,44 @@ class ClosetShell extends StatefulWidget {
 }
 
 class _ClosetShellState extends State<ClosetShell> {
+  final _pages = PageController();
   int _selectedIndex = 0;
+
+  /// The inbox is built on first visit, so its stream does not start early.
+  bool _inboxOpened = false;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _select(int index, int inboxIndex) {
+    if (index == _selectedIndex) return;
+    final adjacent = (index - _selectedIndex).abs() == 1;
+    setState(() {
+      _selectedIndex = index;
+      if (index == inboxIndex) _inboxOpened = true;
+    });
+    if (!_pages.hasClients) return;
+    // Jumping skips the tabs in between, so they are not built for nothing.
+    if (adjacent) {
+      _pages.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _pages.jumpToPage(index);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isDesigner = SessionScope.of(context).profile?.isDesigner == true;
+    final session = SessionScope.of(context);
+    final isDesigner = session.profile?.isDesigner == true;
+    // A new account restarts the inbox and badge streams.
+    final account = ValueKey('${session.userId}-$isDesigner');
     final pages = [
       const DiscoverScreen(),
       if (isDesigner) const CommunityDesignsScreen(),
@@ -78,18 +112,44 @@ class _ClosetShellState extends State<ClosetShell> {
           ? const DesignerStudioScreen()
           : const SearchScreen(isBrowse: true),
       if (!isDesigner) const SavedScreen(),
+      _inboxOpened ? InboxScreen(key: account) : const SizedBox.shrink(),
       const ProfileScreen(),
     ];
+    final inboxIndex = pages.length - 2;
+    // The tab set changes when a designer profile loads; stay in range.
+    if (_selectedIndex >= pages.length) {
+      _selectedIndex = pages.length - 1;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_pages.hasClients) _pages.jumpToPage(_selectedIndex);
+      });
+    }
 
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: IndexedStack(index: _selectedIndex, children: pages),
+        child: NotificationListener<ShowTabNotification>(
+          onNotification: (notification) {
+            _select(notification.index, inboxIndex);
+            return true;
+          },
+          child: PageView(
+            controller: _pages,
+            onPageChanged: (index) => setState(() {
+              _selectedIndex = index;
+              if (index == inboxIndex) _inboxOpened = true;
+            }),
+            children: [
+              for (final page in pages)
+                // Keyed by type, so a role change does not reuse the
+                // wrong page's state.
+                _KeepAlivePage(key: ValueKey(page.runtimeType), child: page),
+            ],
+          ),
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) =>
-            setState(() => _selectedIndex = index),
+        onDestinationSelected: (index) => _select(index, inboxIndex),
         destinations: [
           const NavigationDestination(
             icon: Icon(Icons.grid_view_rounded),
@@ -111,6 +171,14 @@ class _ClosetShellState extends State<ClosetShell> {
               icon: Icon(Icons.bookmark_border_rounded),
               label: 'Saved',
             ),
+          NavigationDestination(
+            // One icon for both states, so the badge keeps one stream.
+            icon: InboxNavIcon(
+              key: account,
+              icon: Icons.chat_bubble_outline_rounded,
+            ),
+            label: 'Messages',
+          ),
           const NavigationDestination(
             icon: Icon(Icons.person_outline_rounded),
             label: 'Profile',
@@ -118,5 +186,27 @@ class _ClosetShellState extends State<ClosetShell> {
         ],
       ),
     );
+  }
+}
+
+/// Keeps a visited tab's scroll position and loaded data while swiping.
+class _KeepAlivePage extends StatefulWidget {
+  const _KeepAlivePage({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  State<_KeepAlivePage> createState() => _KeepAlivePageState();
+}
+
+class _KeepAlivePageState extends State<_KeepAlivePage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

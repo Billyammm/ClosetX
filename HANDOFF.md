@@ -1,14 +1,92 @@
 # Handoff
 
-Open work only. Finished tasks have been removed.
+Open work, plus the latest finished work that is not yet committed or verified.
 
-## Current State
+## Tooling (2026-12-10)
 
-- `flutter analyze` clean; 40 tests passing.
-- Pushed to `main`. Includes finished but unverified work: network resilience, upload screen fixes, skeleton screens and optimistic UI, and admin dashboard table and chart skeletons (checked on a test page only).
+- Added Anthropic's official `pdf` and `doc-coauthoring` skills (from `github.com/anthropics/skills`) to `.claude/skills/`. They are not committed yet, like the rest of `.claude/skills/`.
+- Added a custom `capstone-docs` skill (`.claude/skills/capstone-docs/SKILL.md`) for auditing the old capstone PDF against the code. Its reports and chapters go in `docs/updated/`.
+- Audited the capstone manuscript (Team Moody - CAP102 4-2 (8).pdf, 118 pages) against the code. Result: `docs/updated/gap-report.md`. Chapter rewrites have not started.
+
+## Session summary (2026-12-10)
+
+One long session built brand follows, guest and shopper chat with designers, and a round of navigation and profile polish. **Nothing from it is committed or pushed.** `flutter analyze` is clean and all 56 tests pass. The owner reports all eight new migrations applied on the live project; we did not check that ourselves. None of it has been tried on a device. The owner was testing manually: phone (TECNO LJ6) as shopper/guest, Chrome as designer.
+
+### Brands
+
+- **Follows:** `brand_follows` table, public follower count, Follow/Following that updates at once and reverts on failure.
+- **Brand page:** `BrandProfileScreen` (`lib/screens/brand_profile_screen.dart`; `brand_screen.dart` is gone). It shows the logo, follower count, bio, Follow, Message and the brand's designs. Brand names on cards and product detail open it.
+- **Designer block** on the brand page, under the bio: round photo (or initial) with the designer's name and "Designer" below it. Name and photo come from `get_brand_designer_name` / `get_brand_designer_photo`, because `profiles` is private. Both make approved designers' name and photo public. The page still loads if either call fails.
+
+### Chat (shoppers, guests, designers)
+
+- **Guest identity:** `guest` + 6 digits plus a secret token, saved on the device (`SessionStore`). The name can be changed until sign-in (pencil on the Profile card, or "Change name" in inbox/chat).
+  - Guests have no table access; they use the `guest_*` functions only, and poll every 3 s (the badge every 15 s).
+  - Guest threads stay on the device and do not move to an account on sign-in.
+- **1-to-1 threads:** started from a design (design banner in chat) or from a brand. Real chat replaced the old guest inquiry form.
+- **Inbox:** rows show the name (brand for shoppers, "Name · Guest" for designers), a one-line preview, a time or short date, and unread styling. A thread is marked read on opening. Long-press or ⋮ offers mark read/unread and delete.
+- **Delete is per side:** it hides the thread and its older messages from the caller only, and a newer message brings it back. Threads with no message never show in an inbox.
+- **Purge when both delete** (migration 8, a trigger on `conversations`): messages at or before both sides' delete times are removed from the database. If no newer message is left, the thread row goes too, and the next "Message" opens a new thread. This was checked on local Postgres only.
+- **Chat screen:** oldest at the top, newest just above the input. This fixed a bug: Realtime `stream().order()` defaults to descending. The chat screen also sorts by time.
+- **Read receipts:** `messages.read_at` is stamped when the recipient opens (marks read) or replies. Outgoing bubbles show a clock while sending, one check when sent, and two (light accent `#F0A48C`) when read.
+- **Designer's Messages** has two tabs: Messages and Product Q&A. The Guest inquiries tab was removed (old rows stay in the database). Product Q&A is the public Q&A on product pages and is separate from chat; it stays.
+
+### Navigation and profile
+
+- **Bottom bar (5 tabs):**
+  - Shopper/guest: Discover, Browse, Saved, Messages, Profile.
+  - Designer: Discover, Community, My Designs, Messages, Profile.
+  - Messages has an unread-count badge (`InboxNavIcon`).
+- **Swipe between tabs:** a `PageView` in `ClosetShell` (`lib/app.dart`), synced both ways with the bar. Visited tabs are kept alive. Profile's **Saved pieces**, **Open studio** and **My Designs** switch tabs (`ShowTabNotification`) instead of pushing a screen over the bar.
+- **Inbox buttons:** the duplicate Inbox buttons in the Discover header and in Profile are removed.
+- **Profile header card** (`_AccountCard` in `lib/screens/closet_screens.dart`): one layout for everyone.
+  - Monogram, name, role pill (Guest / Shopper / Designer) and detail.
+  - Full-width "Sign in or create account" (guest) or "Sign out" button.
+  - Shoppers cannot rename: there is no repository method, though `profiles.full_name` has an update grant.
+- **Designer profile photo:** approved designers tap their avatar (camera badge), then choose gallery or camera. The image goes to `design-images/{uid}/profile/avatar-<time>.<ext>` and the old file is removed. Storage only accepts uploads from approved designers, so others keep the monogram.
+- **Designer notifications sheet** (`DesignerNotificationHistory`, `lib/screens/discover_screen.dart`): it shows the latest 5, with "Show N older notifications" / "Show less". **Mark all as read** (double check) updates at once and reverts on failure.
+
+### Migrations (apply in order; owner reports all applied)
+
+1. `20261209000000_brand_follows_guest_chat.sql`: follows, guest threads, `guest_*` functions.
+2. `20261210000000_brand_designer_name.sql`: public designer name.
+3. `20261211000000_chat_unread_and_delete.sql`: per-side unread flags.
+4. `20261212000000_chat_per_side_delete_and_previews.sql`: per-side hide and `last_message_at`. Without it, both inboxes are empty.
+5. `20261213000000_designer_profile_photo.sql`: `profiles.avatar_url`/`avatar_path`. **Without it, every signed-in profile fails to load.**
+6. `20261214000000_brand_designer_photo.sql`: public designer photo.
+7. `20261215000000_message_read_receipts.sql`: `messages.read_at`.
+8. `20261216000000_chat_purge_when_both_deleted.sql`: hard-deletes chats both sides deleted, plus a one-time cleanup of existing ones. Owner reports it applied (after fixing a stray character pasted into the SQL editor). Checked with `purge_check.sql` in the scratchpad `C:\Users\Ronn Errol Mendoza\AppData\Local\Temp\claude\s\226819819714\scratchpad` (run `bash db_check.sh "<repo>" purge_check.sql`).
+
+All eight must be live before pushing to `main`, which auto-deploys web. Each was checked on a throwaway local Postgres 18 with stubbed Supabase schemas, not on the live project. The script is `db_check.sh` + `db_check.sql` in the session scratchpad (`C:\Users\Ronn Errol Mendoza\AppData\Local\Temp\claude\s\767864028948\scratchpad`; it may be cleared). Run it as `bash db_check.sh "<repo path>"`.
+
+### Tests added or changed
+
+- `test/brand_and_guest_ui_test.dart`: guest name, guest profile card, brand tag.
+- `test/inbox_test.dart`: inbox options, badge count, chat order, receipt icons.
+- `test/notifications_sheet_test.dart`: latest 5, toggle, mark all read.
+- `test/widget_test.dart`: swiping and Saved pieces switching tabs.
+- `test/closet_store_test.dart`: follow revert, guest identity, unread side, inbox visibility, profile photo and read time parsing.
+- Tests cannot sign in, so shopper/designer-only UI has no widget tests: the designer avatar, Open studio, and the signed-in profile card.
+
+### Known limits and risks
+
+- Guest spam limits are per token and per thread only; a script can make new tokens.
+- A sideways swipe that starts on a horizontal list (Discover chips, carousels) or the 3D preview scrolls that, not the tab.
+- If a designer's profile finishes loading while they are on a later tab, the tab set changes and they may land on a different tab.
+- The old `GuestInquiry` model and its parse test remain, unused by the app.
+
+### Working notes for the next session
+
+- **Web app for testing:** `flutter run -d chrome --web-port 5173 --dart-define-from-file=supabase.env.json`. Stopping the background task leaves the dart process holding port 5173. Find it with `Get-NetTCPConnection -LocalPort 5173`, check its command line is that `flutter run`, then `Stop-Process`. Sign in on web with email and password; Google sign-in returns to the production site.
+- **Phone:** rebuild with `.\scripts\install-latest-app.cmd`. It may sign you out and give a new guest name.
+- **Commit:** leave out `.claude/skills/` and `graphify-out/cache/`. Never commit `supabase.env.json` or the Android key files.
+- **Graph:** the graphify graph is stale relative to this session's changes.
+
+## Earlier work (pushed to `main`, unverified)
+
+- Network resilience, upload screen fixes, skeleton screens and optimistic UI, and admin dashboard table and chart skeletons (checked on a test page only).
+- Discover filters redesigned (gender underline tabs, slim category chips, tighter spacing) in `lib/screens/discover_screen.dart`; not checked visually.
 - Not tried on a real device or a mobile Chrome viewport. No real network switch has been tried.
-
-- Discover filters redesigned (gender underline tabs, slim category chips, tighter spacing) in `lib/screens/discover_screen.dart`; not yet checked visually.
 
 ## Open Issues
 
@@ -34,12 +112,21 @@ Found by reading code only; none of it was run against the live database.
 
 ## Next Step
 
-1. Verify on the TECNO LJ6 and in a Chrome mobile viewport (379×683):
+1. Finish the manual test, phone and Chrome:
+   - Send both ways; check unread highlight, auto-read and the Messages badge.
+   - Check one check turns to two when the other side opens the chat.
+   - Check the newest message sits at the bottom.
+   - Mark read/unread, and delete (the other side keeps it).
+   - Rename as a guest; Follow; open the brand page and check the designer photo and name.
+   - Upload a designer profile photo.
+   - Swipe between tabs; check Saved pieces / Open studio switch tabs.
+   - Check the notifications sheet: 5 shown, Show older, Mark all as read.
+2. Verify on the TECNO LJ6 and in a Chrome mobile viewport (379×683):
    - Scroll to **Submit for review**.
    - Check the shirt is light before uploading artwork.
    - Check skeletons turn into content without layout jumps.
    - Check bookmark, publish/hide, resolve, answer and send react at once and undo when offline.
    - Switch Wi-Fi to mobile data while browsing and uploading.
-2. If fields are still missing on web, capture the browser console output.
-3. Check the dashboard's loading state when signed in; before deploying it, bump `admin-dashboard/VERSION`.
-4. Commit, leaving out the **Repo audit** section or fixing those holes first (the repo appears to be public).
+3. If fields are still missing on web, capture the browser console output.
+4. Check the dashboard's loading state when signed in; before deploying it, bump `admin-dashboard/VERSION`.
+5. Commit, leaving out the **Repo audit** section or fixing those holes first (the repo appears to be public).
