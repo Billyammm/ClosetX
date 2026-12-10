@@ -133,6 +133,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       'Skirts',
       'Hoodies',
     ];
+    const genders = ['All', 'Women', 'Men', 'Unisex'];
     final garments = allGarments.where((garment) {
       final categoryMatches =
           _category == 'All' || garment.category == _category;
@@ -248,26 +249,40 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'All', label: Text('All')),
-                ButtonSegment(value: 'Women', label: Text('Women')),
-                ButtonSegment(value: 'Men', label: Text('Men')),
-                ButtonSegment(value: 'Unisex', label: Text('Unisex')),
-              ],
-              selected: {_gender},
-              onSelectionChanged: (selection) =>
-                  setState(() => _gender = selection.first),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            child: DefaultTabController(
+              length: genders.length,
+              initialIndex: genders.indexOf(_gender),
+              child: TabBar(
+                onTap: (index) => setState(() => _gender = genders[index]),
+                labelPadding: EdgeInsets.zero,
+                labelColor: ink,
+                unselectedLabelColor: muted,
+                labelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+                unselectedLabelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+                indicator: const UnderlineTabIndicator(
+                  borderSide: BorderSide(color: brandX, width: 2),
+                ),
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: line,
+                dividerHeight: 1,
+                tabs: [for (final gender in genders) Tab(text: gender)],
+              ),
             ),
           ),
         ),
         SliverToBoxAdapter(
+          // 48px row keeps the touch target; the chip itself draws at 32px.
           child: SizedBox(
-            height: 60,
+            height: 48,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               scrollDirection: Axis.horizontal,
               children: [
                 for (final category in ['All', ...categories])
@@ -275,6 +290,23 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
                       label: Text(category),
+                      labelStyle: TextStyle(
+                        color: ink,
+                        fontSize: 12,
+                        fontWeight: _category == category
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                      showCheckmark: false,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      side: BorderSide(
+                        color: _category == category
+                            ? Colors.transparent
+                            : line,
+                      ),
                       selected: _category == category,
                       onSelected: (_) => setState(() => _category = category),
                     ),
@@ -285,7 +317,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 14),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
             child: Row(
               children: [
                 Expanded(

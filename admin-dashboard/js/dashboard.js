@@ -400,6 +400,7 @@ async function loadDashboard() {
         showSection(currentSection);
     } catch (error) {
         console.error('Could not load admin dashboard:', error);
+        document.body.classList.add('load-failed');
         showDashboardError(`Could not load dashboard data: ${error.message}`);
     }
 }
