@@ -1,6 +1,8 @@
 allprojects {
     repositories {
         google()
+        // Google's mirror first: GitHub runners get 429s from Maven Central.
+        maven("https://maven-central.storage-download.googleapis.com/maven2")
         mavenCentral()
     }
 }
