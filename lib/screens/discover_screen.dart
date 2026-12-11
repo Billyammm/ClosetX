@@ -669,7 +669,7 @@ class _NotificationsButtonState extends State<NotificationsButton> {
         }),
       );
     } else if (notification.isInactivityNudge) {
-      const ShowTabNotification(browseTab).dispatch(context);
+      const ShowTabNotification('Browse').dispatch(context);
     }
   }
 
@@ -721,9 +721,6 @@ class _NotificationsButtonState extends State<NotificationsButton> {
     );
   }
 }
-
-/// Shopper Browse tab (Discover is 0).
-const browseTab = 1;
 
 /// Icon, tone, title and text for one notification.
 ({IconData icon, bool good, String title, String body}) describeNotification(

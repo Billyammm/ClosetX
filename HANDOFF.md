@@ -32,9 +32,11 @@ Open work, plus the latest finished work that is not yet committed or verified.
     - L2: `design-images` update/delete now require an approved designer (`is_closetx_designer()`). Deletes under `{uid}/profile/` stay open so shoppers can still clear old profile photos.
     - After applying, test: a designer edits a design's artwork (replace + old file delete), and a shopper changes a profile photo that still sits in `design-images/{uid}/profile/`.
   - L3 (still open): designers receive `guest_token_hash` through `conversations` and Realtime (not exploitable, but shouldn't be sent). A column-level revoke would break the inboxes: `.stream()` selects `*`. A real fix moves the hash to a side table with no client grants and rewrites the guest chat RPCs that read it, about 8 functions.
-  - L4: a deleted thread stays hidden for the session even if a new message brings it back (`_ConversationListState._deleted`).
+  - L4 + L6 fixed (2026-12-11, app only, **not committed or released**; `flutter analyze` clean, 65 tests pass):
+    - L4: `_ConversationListState._deleted` now stores each thread's `lastMessageAt` at delete time and shows the thread again once a newer message changes it (same pattern as `_unread`).
+    - L6: the shell keeps the selected tab by label when the tab set changes (shopper → designer once the profile loads). If the tab is gone (Saved, Browse) it goes to Discover. `ShowTabNotification` now takes a tab label instead of an index (`'Saved'`, `'My Designs'`, `'Browse'`), so senders no longer depend on tab order.
+    - No automated test for the role switch: the widget tests can't load a designer profile without Supabase. To test live, sign in as a designer, tap Saved or Browse before the profile finishes loading, and check you land on Discover, not My Designs or Community.
   - L5: duplicate brand-only threads can be created by two requests at once (unique rule ignores null `design_id`).
-  - L6: tab positions change meaning when the profile loads (a tap on Saved can become My Designs).
   - L7: Android package is still `com.example.closetx` (Play Store rejects it); release builds fall back to debug signing if `key.properties` is missing.
   - L8: guests poll every 3 s (chat, inbox) and 15 s (badge), even in background tabs.
   - L9: a Google shopper can call `set_initial_google_role('designer')` any time (only creates a pending application).

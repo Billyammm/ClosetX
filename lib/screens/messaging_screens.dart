@@ -395,8 +395,16 @@ class _ConversationListState extends State<_ConversationList> {
   /// when a newer message changes the thread's `updatedAt`.
   final Map<String, (bool, DateTime?)> _unread = {};
 
-  /// Realtime does not deliver deletes to a filtered stream.
-  final Set<String> _deleted = {};
+  /// Realtime does not deliver deletes to a filtered stream, so hide deleted
+  /// threads here until a newer message changes their `lastMessageAt`.
+  final Map<String, DateTime?> _deleted = {};
+
+  bool _isDeleted(Conversation conversation) {
+    if (!_deleted.containsKey(conversation.id)) return false;
+    if (_deleted[conversation.id] == conversation.lastMessageAt) return true;
+    _deleted.remove(conversation.id);
+    return false;
+  }
 
   bool _isUnread(Conversation conversation) {
     final local = _unread[conversation.id];
@@ -461,7 +469,7 @@ class _ConversationListState extends State<_ConversationList> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    setState(() => _deleted.add(conversation.id));
+    setState(() => _deleted[conversation.id] = conversation.lastMessageAt);
     try {
       await widget.repository.deleteConversation(
         conversation.id,
@@ -527,7 +535,7 @@ class _ConversationListState extends State<_ConversationList> {
       builder: (context, allRows) {
         final rows = [
           for (final row in allRows)
-            if (!_deleted.contains(row.id)) row,
+            if (!_isDeleted(row)) row,
         ];
         if (rows.isEmpty) {
           return const Center(

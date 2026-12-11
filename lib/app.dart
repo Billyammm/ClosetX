@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'screens/account_screens.dart';
@@ -72,6 +73,9 @@ class _ClosetShellState extends State<ClosetShell> {
   final _pages = PageController();
   int _selectedIndex = 0;
 
+  /// Tab labels from the last build, to keep the same tab when they change.
+  List<String> _labels = const [];
+
   /// The inbox is built on first visit, so its stream does not start early.
   bool _inboxOpened = false;
 
@@ -118,12 +122,52 @@ class _ClosetShellState extends State<ClosetShell> {
       const ProfileScreen(),
     ];
     final inboxIndex = pages.length - 2;
-    // The tab set changes when a designer profile loads; stay in range.
-    if (_selectedIndex >= pages.length) {
-      _selectedIndex = pages.length - 1;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_pages.hasClients) _pages.jumpToPage(_selectedIndex);
-      });
+    final destinations = [
+      const NavigationDestination(
+        icon: Icon(Icons.grid_view_rounded),
+        label: 'Discover',
+      ),
+      if (isDesigner)
+        const NavigationDestination(
+          icon: Icon(Icons.groups_2_outlined),
+          label: 'Community',
+        ),
+      NavigationDestination(
+        icon: Icon(
+          isDesigner ? Icons.checkroom_outlined : Icons.search_rounded,
+        ),
+        label: isDesigner ? 'My Designs' : 'Browse',
+      ),
+      if (!isDesigner)
+        const NavigationDestination(
+          icon: Icon(Icons.bookmark_border_rounded),
+          label: 'Saved',
+        ),
+      NavigationDestination(
+        // One icon for both states, so the badge keeps one stream.
+        icon: InboxNavIcon(
+          key: account,
+          icon: Icons.chat_bubble_outline_rounded,
+        ),
+        label: 'Messages',
+      ),
+      const NavigationDestination(
+        icon: Icon(Icons.person_outline_rounded),
+        label: 'Profile',
+      ),
+    ];
+    final labels = [for (final d in destinations) d.label];
+    // The tab set changes when a designer profile loads: stay on the same
+    // tab by name, or go to Discover if it no longer exists (e.g. Saved).
+    if (!listEquals(labels, _labels)) {
+      if (_labels.isNotEmpty) {
+        final kept = labels.indexOf(_labels[_selectedIndex]);
+        _selectedIndex = kept < 0 ? 0 : kept;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_pages.hasClients) _pages.jumpToPage(_selectedIndex);
+        });
+      }
+      _labels = labels;
     }
 
     return Scaffold(
@@ -131,7 +175,8 @@ class _ClosetShellState extends State<ClosetShell> {
         bottom: false,
         child: NotificationListener<ShowTabNotification>(
           onNotification: (notification) {
-            _select(notification.index, inboxIndex);
+            final index = labels.indexOf(notification.tab);
+            if (index >= 0) _select(index, inboxIndex);
             return true;
           },
           child: PageView(
@@ -152,40 +197,7 @@ class _ClosetShellState extends State<ClosetShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: (index) => _select(index, inboxIndex),
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.grid_view_rounded),
-            label: 'Discover',
-          ),
-          if (isDesigner)
-            const NavigationDestination(
-              icon: Icon(Icons.groups_2_outlined),
-              label: 'Community',
-            ),
-          NavigationDestination(
-            icon: Icon(
-              isDesigner ? Icons.checkroom_outlined : Icons.search_rounded,
-            ),
-            label: isDesigner ? 'My Designs' : 'Browse',
-          ),
-          if (!isDesigner)
-            const NavigationDestination(
-              icon: Icon(Icons.bookmark_border_rounded),
-              label: 'Saved',
-            ),
-          NavigationDestination(
-            // One icon for both states, so the badge keeps one stream.
-            icon: InboxNavIcon(
-              key: account,
-              icon: Icons.chat_bubble_outline_rounded,
-            ),
-            label: 'Messages',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            label: 'Profile',
-          ),
-        ],
+        destinations: destinations,
       ),
     );
   }

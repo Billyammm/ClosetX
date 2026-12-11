@@ -1485,14 +1485,13 @@ class _ImpactRow extends StatelessWidget {
 }
 
 /// Asks the main shell to show a bottom tab, keeping the bar visible.
+/// Ignored if the current tab set has no tab with that label.
 class ShowTabNotification extends Notification {
-  const ShowTabNotification(this.index);
+  const ShowTabNotification(this.tab);
 
-  final int index;
+  /// The tab's label, e.g. 'Saved'. Indexes differ between roles.
+  final String tab;
 }
-
-/// Bottom tab index of My Designs (designer) and Saved (shopper or guest).
-const _studioOrSavedTab = 2;
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -1549,17 +1548,15 @@ class ProfileScreen extends StatelessWidget {
               icon: Icons.checkroom_outlined,
               title: 'My Designs',
               subtitle: 'Manage your uploaded designs',
-              onTap: () => const ShowTabNotification(
-                _studioOrSavedTab,
-              ).dispatch(context),
+              onTap: () =>
+                  const ShowTabNotification('My Designs').dispatch(context),
             ),
         ] else ...[
           _ProfileOption(
             icon: Icons.bookmark_border_rounded,
             title: 'Saved pieces',
             subtitle: '${store.savedGarments.length} in your edit',
-            onTap: () =>
-                const ShowTabNotification(_studioOrSavedTab).dispatch(context),
+            onTap: () => const ShowTabNotification('Saved').dispatch(context),
           ),
           _ProfileOption(
             icon: Icons.bookmark_add_outlined,
@@ -2050,9 +2047,7 @@ class _DesignerSection extends StatelessWidget {
                       builder: (_) => const BrandEditorScreen(),
                     ),
                   )
-                : const ShowTabNotification(
-                    _studioOrSavedTab,
-                  ).dispatch(context),
+                : const ShowTabNotification('My Designs').dispatch(context),
             style: FilledButton.styleFrom(
               backgroundColor: ink,
               foregroundColor: Colors.white,
