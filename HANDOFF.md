@@ -27,9 +27,11 @@ Open work, plus the latest finished work that is not yet committed or verified.
 - **Audit items from the first 2026-12-11 audit** (listed here because they were never written down):
   - Done: M4 (photo links, fixed by S6). M5 partly: wrong-password replies are now the same; the per-account cooldown can still be triggered by others (built in).
   - M3 + M6: guest chat and three tables (`guest_inquiries` and others) accept anonymous inserts with no overall limit. Needs per-IP limits (tied to A3).
-  - L1: `revoke … from public` leaves Supabase's default `anon` grant on RPCs like `set_conversation_unread`, `hide_conversation`, `set_initial_google_role`. Harmless today (they check `auth.uid()`), but should be revoked from `anon`.
-  - L2: `design-images` update/delete policies don't require an approved designer (a rejected designer can replace uploaded files).
-  - L3: designers receive `guest_token_hash` through `conversations` and Realtime (not exploitable, but shouldn't be sent).
+  - L1 + L2 fixed in `20261228000000_anon_rpc_and_storage_tightening.sql` (2026-12-11; owner applied it in the SQL editor, not in migration history; **not committed**):
+    - L1: `anon` loses EXECUTE on the signed-in-only RPCs (`get_design_save_counts`, `set_initial_google_role`, `admin_unlock_account`, `set_conversation_unread`, `hide_conversation`, `add_system_notification`, `get_conversation_shopper_profiles`). Checked: none has a guest caller. `is_closetx_admin`/`is_closetx_designer` keep `anon` because RLS policies call them.
+    - L2: `design-images` update/delete now require an approved designer (`is_closetx_designer()`). Deletes under `{uid}/profile/` stay open so shoppers can still clear old profile photos.
+    - After applying, test: a designer edits a design's artwork (replace + old file delete), and a shopper changes a profile photo that still sits in `design-images/{uid}/profile/`.
+  - L3 (still open): designers receive `guest_token_hash` through `conversations` and Realtime (not exploitable, but shouldn't be sent). A column-level revoke would break the inboxes: `.stream()` selects `*`. A real fix moves the hash to a side table with no client grants and rewrites the guest chat RPCs that read it, about 8 functions.
   - L4: a deleted thread stays hidden for the session even if a new message brings it back (`_ConversationListState._deleted`).
   - L5: duplicate brand-only threads can be created by two requests at once (unique rule ignores null `design_id`).
   - L6: tab positions change meaning when the profile loads (a tap on Saved can become My Designs).
