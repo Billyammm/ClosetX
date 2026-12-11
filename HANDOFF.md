@@ -83,7 +83,10 @@ Confirmed fine:
 - No stored XSS in the dashboard.
 - No admin calls from Flutter.
 
-## Profile photos moved to their own `avatars` bucket (2026-12-11, not committed)
+## Profile photos moved to their own `avatars` bucket (2026-12-11, released in v1.1.7)
+
+- **Move done 2026-12-11:** the owner ran `scripts/move-avatars.mjs --apply`: 1 photo moved, 0 failed, 0 skipped. Nothing is left in `design-images/{id}/profile/` that a profile uses. Older APKs can still upload there until the old policy is dropped. If so, rerun the script.
+- The owner's network drops one of Supabase's two Cloudflare addresses (`104.18.38.10` never answers, `172.64.149.246` works). So the script now retries connection failures (5 tries, 2 s apart; every step is safe to repeat), and it ends with `process.exitCode` instead of `process.exit()` (which crashed Node 24 on Windows while connections closed). These script edits and the README `--no-verify-jwt` note are not committed yet.
 
 - **Order: apply migration `20261222000000_avatars_bucket.sql` → run `scripts/move-avatars.mjs` → deploy app.** Without the migration, photo uploads in this app version fail (no bucket). The migration adds a public `avatars` bucket (2 MB, PNG/JPEG/WebP) with owner-folder insert/update/delete policies. Any signed-in account can upload, as before.
 - App: `updateProfilePhoto` uploads to `avatars/{uid}/avatar-<time>.<ext>`. When replacing a photo, an old path containing `/profile/` is deleted from `design-images`, so unmoved photos are not orphaned.

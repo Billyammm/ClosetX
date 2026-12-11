@@ -22,7 +22,19 @@ if (!url || !key) {
 const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
 
 async function call(path, init = {}) {
-  const response = await fetch(`${url}${path}`, { ...init, headers: init.headers ?? headers });
+  // Some networks drop one of Supabase's addresses: retry connection failures.
+  // Every step here is safe to repeat (copy reuse, conditional update, delete).
+  let response;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      response = await fetch(`${url}${path}`, { ...init, headers: init.headers ?? headers });
+      break;
+    } catch (error) {
+      if (attempt >= 5) throw error;
+      console.error(`  connection failed (${error.cause?.code ?? error.message}), retry ${attempt}/4...`);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
   const text = await response.text();
   return { ok: response.ok, status: response.status, body: text ? JSON.parse(text) : null };
 }
@@ -87,4 +99,5 @@ for (const { id, avatar_path: oldPath } of profiles.body) {
 
 if (apply) console.log(`Done: ${moved} moved, ${failed} failed.`);
 else console.log('Dry run only. Rerun with --apply to move them.');
-process.exit(failed ? 1 : 0);
+// exitCode, not process.exit(): exiting while fetch connections close crashes Node on Windows.
+process.exitCode = failed ? 1 : 0;

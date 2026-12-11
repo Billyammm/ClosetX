@@ -199,9 +199,12 @@ opens the same download.
      account needs an admin to unlock it.
    - Deploy the changed functions with the Supabase CLI:
 
+   These two are called before anyone is signed in, so they were deployed
+   with `--no-verify-jwt` (a publishable key is not a JWT). Keep the flag:
+
    ```powershell
-   supabase functions deploy login-with-lockout
-   supabase functions deploy password-security
+   supabase functions deploy login-with-lockout --no-verify-jwt
+   supabase functions deploy password-security --no-verify-jwt
    ```
 
    - In **Authentication → Hooks**, add a **Customize Access Token (JWT)
