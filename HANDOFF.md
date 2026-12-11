@@ -7,7 +7,7 @@ Open work, plus the latest finished work that is not yet committed or verified.
 - **Last release:** v1.1.8 (2026-12-11), finished: the APK is on GitHub Releases and the website is deployed. Commit `faed44b` gives the same "Invalid email or password" for every wrong password (no attempts-left hint); the owner deployed `login-with-lockout`. Bump `9a2949f` (`1.1.8+18`), tag `v1.1.8`. Before that: v1.1.7 (`b388eed`: profile photos, notifications, the audit fixes below).
 - **Everything is committed and pushed.** Labels below that say "not committed" or "not deployed" are out of date: the owner applied every migration in this file and deployed every Edge Function. These stay uncommitted on purpose: `.claude/skills/`, `docs/`, `graphify-out/cache/`, `supabase/.temp/cli-latest`.
 - **Last checks:** `flutter analyze` clean, 65 tests passed (2026-12-11).
-- **Notifications and inbox work, shipped in v1.1.8** (commit `b388eed`; details in the sections below):
+- **Notifications and inbox work, shipped in v1.1.7** (commit `b388eed`; details in the sections below):
   - Notification sheet has sections: System + Saves & activity (designers), System + New releases (shoppers).
   - Shoppers get the bell, plus brand release alerts (bell on brand pages), "App update available" (APK only, once per version) and "New drops are waiting" (after 3+ days away).
   - Inbox rows show the brand logo to shoppers and guests, and the shopper's photo and name to designers.
