@@ -2,13 +2,22 @@
 
 Open work, plus the latest finished work that is not yet committed or verified.
 
-## Start here next session (written 2026-12-11)
+## Start here next session (written 2026-12-11, end of the audit-fix session)
 
-- **Last release:** v1.1.8 (2026-12-11): commit `faed44b` (same sign-in error for every wrong password, no attempts-left hint) plus the bump to `1.1.8+18`, tagged `v1.1.8`. Previous: v1.1.7 (`b388eed`, profile photos, notifications, security fixes).
-- **Mixed working tree:** another session made the avatars bucket, inbox avatars, shopper notifications, designer notification sections and `discover_screen.dart` changes. Ask the owner what goes in the next commit before committing. Never commit `.claude/skills/`, `docs/`, `graphify-out/cache/` or `supabase/.temp/cli-latest`.
-- **Last checks:** `flutter analyze` was clean and 58 tests passed, before the other session's later edits.
+- **Last release:** v1.1.8 (2026-12-11), finished: the APK is on GitHub Releases and the website is deployed. Commit `faed44b` gives the same "Invalid email or password" for every wrong password (no attempts-left hint); the owner deployed `login-with-lockout`. Bump `9a2949f` (`1.1.8+18`), tag `v1.1.8`. Before that: v1.1.7 (`b388eed`: profile photos, notifications, the audit fixes below).
+- **Everything is committed and pushed.** Labels below that say "not committed" or "not deployed" are out of date: the owner applied every migration in this file and deployed every Edge Function. These stay uncommitted on purpose: `.claude/skills/`, `docs/`, `graphify-out/cache/`, `supabase/.temp/cli-latest`.
+- **Last checks:** `flutter analyze` clean, 65 tests passed (2026-12-11).
+- **Notifications and inbox work, shipped in v1.1.8** (commit `b388eed`; details in the sections below):
+  - Notification sheet has sections: System + Saves & activity (designers), System + New releases (shoppers).
+  - Shoppers get the bell, plus brand release alerts (bell on brand pages), "App update available" (APK only, once per version) and "New drops are waiting" (after 3+ days away).
+  - Inbox rows show the brand logo to shoppers and guests, and the shopper's photo and name to designers.
+  - Migrations `20261220000000_shopper_notifications_and_brand_alerts.sql` and `20261221000000_conversation_shopper_profiles.sql` were applied by the owner in the SQL editor (not in migration history).
+  - Not yet tested live: a full release alert (bell on → designer publishes → shopper notified), the inactivity nudge (fake it by setting `flutter.closetx.last_active.<uid>` in web Local Storage to 3+ days ago), and the update notice on an Android phone with an older APK.
+- **Deploy note:** deploy `login-with-lockout` and `password-security` with `--no-verify-jwt` (they run before sign-in).
+- **Known limit:** after 3 wrong tries a real account gets "Try again in 30 seconds"; an unknown email never does. Built into per-account cooldowns.
+- **Decisions still open:** A3 (direct Supabase Auth guesses not counted, spoofable IP; needs an `sb_secret_` key plus IP forwarding); guest chat spam limit (needs A3); dropping the old `design_images_insert_own_profile_photo` policy once old APKs are gone; guest token on shared devices; optional DB cleanup of `is_admin_locked`, `admin_notifications`, `admin_audit_log`, `admin_unlock_account()`.
 - **Waiting on the owner:**
-  1. Approve a commit and push to `main` (website), then a version bump and a `v*` tag (APK).
+  1. Test a profile photo change and a brand logo change (S6 triggers). If either fails with "must be uploaded to ClosetX", drop triggers `profiles_protect_avatar_url` and `brands_protect_logo_url` and tell Claude. Also check the admin dashboard (separate Vercel project) redeployed.
   2. Test sign-up with the new APK. After that, delete the old `create-designer-account` and `create-shopper-account` Edge Functions (with approval). Shoppers and designers on old APKs can't sign up once they're gone.
   3. Check that the EmailJS designer-decision template's To Email is `{{to_email}}`. The reset template had `{{email}}`, which is why no reset emails arrived. If the decision template has the same mistake, designers never got their decision emails.
   4. Optional: publish the Google consent screen. The privacy page is live.
