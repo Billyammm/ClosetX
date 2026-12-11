@@ -143,7 +143,9 @@ Android and iOS builds check the public GitHub releases feed when they start.
 If a newer release is available, ClosetX sends one professional update
 notification per release. Tapping the notification opens the release APK
 download link in the device browser. Notifications require the user to allow
-notifications when prompted.
+notifications when prompted. Signed-in shoppers also get an "App update
+available" entry in their in-app notifications (once per version); tapping it
+opens the same download.
 
 ## Supabase setup
 
@@ -264,6 +266,17 @@ Existing applications with a recorded review timestamp receive one initial
 history entry; older decision history cannot be reconstructed from the current
 profile status alone.
 
+**Shopper notifications** need
+`supabase/migrations/20261220000000_shopper_notifications_and_brand_alerts.sql`
+(after all the above). It adds `brand_follows.notify_releases` (the bell on a
+brand page), a trigger that notifies those followers when a design of that
+brand is first published, and the `add_system_notification` function the app
+uses for "App update available" and "New drops are waiting" (after 3+ days
+away) notices. Shoppers reuse the `designer_application_notifications` feed;
+`designer_id` is the recipient's id. **Apply it before deploying this app
+version:** the app reads its new columns, so without it notifications fail to
+load for designers too.
+
 ### Admin dashboard
 
 The static dashboard is in `admin-dashboard/`. Serve the ClosetX project root
@@ -383,8 +396,13 @@ content.
   can be published; accepted designs can later be hidden or deleted from the
   studio.
 
-Artwork is stored at `design-images/{user_id}/…`; only the owning designer can
-write to their folder, and anyone can read published images.
+Artwork and brand logos are stored at `design-images/{user_id}/{brand_id}/…`;
+only the owning designer can write to their folder, and anyone can read
+published images. Profile photos (every account) are stored at
+`avatars/{user_id}/avatar-<time>.<ext>` (2 MB, owner-only write), from
+migration `20261222000000_avatars_bucket.sql`. To move photos uploaded before
+that, run once with the service role key in the environment only:
+`node scripts/move-avatars.mjs` (dry run), then `--apply`.
 
 ## 3D view and camera try-on
 

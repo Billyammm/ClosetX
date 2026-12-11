@@ -18,8 +18,6 @@ class LoginFailure implements Exception {
   final int status;
   final Map<String, dynamic> body;
 
-  bool get adminLocked => body['adminLocked'] == true;
-
   int get remainingSeconds {
     final value = body['remainingSeconds'];
     return value is int
@@ -152,12 +150,26 @@ class SessionStore extends ChangeNotifier {
     if (user != null) await refresh();
   }
 
-  /// Uploads a new profile photo for the signed-in designer. Throws on
-  /// failure, leaving the current photo in place.
-  Future<void> updateDesignerPhoto(DesignImage photo) async {
+  /// Renames the signed-in account. Throws on failure; the old name stays.
+  Future<void> updateFullName(String name) async {
     final profile = _profile;
     if (profile == null) throw StateError('No profile loaded.');
-    final updated = await _repository.updateDesignerProfilePhoto(
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed.length > 60) {
+      throw ArgumentError.value(name, 'name', 'Use 1 to 60 characters.');
+    }
+    final updated = await _repository.updateFullName(profile.id, trimmed);
+    if (_disposed || _profile?.id != updated.id) return;
+    _profile = updated;
+    notifyListeners();
+  }
+
+  /// Uploads a new profile photo for the signed-in account. Throws on
+  /// failure, leaving the current photo in place.
+  Future<void> updateProfilePhoto(DesignImage photo) async {
+    final profile = _profile;
+    if (profile == null) throw StateError('No profile loaded.');
+    final updated = await _repository.updateProfilePhoto(
       profile: profile,
       photo: photo,
     );

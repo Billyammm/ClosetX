@@ -96,33 +96,49 @@ Deno.serve(async (request: Request) => {
     return jsonResponse(403, { error: 'Administrator accounts cannot be removed from the Designers page.' });
   }
 
-  const storage = adminClient.storage.from('design-images');
-  const paths: string[] = [];
-  const folders = [body.designerId];
-  while (folders.length) {
-    const folder = folders.pop()!;
-    let offset = 0;
-    while (true) {
-      const { data: entries, error } = await storage.list(folder, { limit: 100, offset });
-      if (error) {
-        console.error(`Could not list designer uploads in ${folder}:`, error);
-        return jsonResponse(500, { error: "Could not safely remove the designer's uploaded images." });
-      }
-      for (const entry of entries) {
-        const path = `${folder}/${entry.name}`;
-        if (entry.id === null) folders.push(path);
-        else paths.push(path);
-      }
-      if (entries.length < 100) break;
-      offset += entries.length;
-    }
+  // Hide the designs before emptying Storage: if deleting the account fails
+  // afterwards, shoppers see nothing instead of designs with missing images,
+  // and a retry finishes the job.
+  const { error: hideError } = await adminClient
+    .from('designs')
+    .update({ is_published: false })
+    .eq('designer_id', body.designerId)
+    .eq('is_published', true);
+  if (hideError) {
+    console.error('Could not hide designer designs:', hideError);
+    return jsonResponse(500, { error: "Could not hide the designer's designs. Nothing was removed." });
   }
 
-  for (let index = 0; index < paths.length; index += 100) {
-    const { error } = await storage.remove(paths.slice(index, index + 100));
-    if (error) {
-      console.error('Could not remove designer uploads:', error);
-      return jsonResponse(500, { error: "Could not safely remove the designer's uploaded images. The account was not deleted." });
+  // Design artwork and logos live in design-images; the profile photo in avatars.
+  for (const bucket of ['design-images', 'avatars']) {
+    const storage = adminClient.storage.from(bucket);
+    const paths: string[] = [];
+    const folders = [body.designerId];
+    while (folders.length) {
+      const folder = folders.pop()!;
+      let offset = 0;
+      while (true) {
+        const { data: entries, error } = await storage.list(folder, { limit: 100, offset });
+        if (error) {
+          console.error(`Could not list designer uploads in ${bucket}/${folder}:`, error);
+          return jsonResponse(500, { error: "Could not safely remove the designer's uploaded images." });
+        }
+        for (const entry of entries) {
+          const path = `${folder}/${entry.name}`;
+          if (entry.id === null) folders.push(path);
+          else paths.push(path);
+        }
+        if (entries.length < 100) break;
+        offset += entries.length;
+      }
+    }
+
+    for (let index = 0; index < paths.length; index += 100) {
+      const { error } = await storage.remove(paths.slice(index, index + 100));
+      if (error) {
+        console.error(`Could not remove designer uploads from ${bucket}:`, error);
+        return jsonResponse(500, { error: "Could not safely remove the designer's uploaded images. The account was not deleted." });
+      }
     }
   }
 

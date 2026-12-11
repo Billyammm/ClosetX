@@ -13,7 +13,10 @@ import '../theme.dart';
 import '../utils/network.dart';
 import '../widgets/closet_widgets.dart';
 import '../widgets/skeletons.dart';
+import '../services/app_update_service.dart';
+import '../services/system_notifications.dart';
 import 'account_screens.dart';
+import 'brand_profile_screen.dart';
 import 'closet_screens.dart';
 
 class DiscoverScreen extends StatefulWidget {
@@ -175,8 +178,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   ),
                   icon: const Icon(Icons.search_rounded),
                 ),
-                if (SessionScope.of(context).profile?.isDesigner == true)
-                  const DesignerNotificationsButton(),
+                if (SessionScope.of(context).isSignedIn)
+                  const NotificationsButton(),
                 CartCountButton(
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(builder: (_) => const CartScreen()),
@@ -563,16 +566,14 @@ class _CommunityDesignsScreenState extends State<CommunityDesignsScreen> {
   }
 }
 
-class DesignerNotificationsButton extends StatefulWidget {
-  const DesignerNotificationsButton({super.key});
+class NotificationsButton extends StatefulWidget {
+  const NotificationsButton({super.key});
 
   @override
-  State<DesignerNotificationsButton> createState() =>
-      _DesignerNotificationsButtonState();
+  State<NotificationsButton> createState() => _NotificationsButtonState();
 }
 
-class _DesignerNotificationsButtonState
-    extends State<DesignerNotificationsButton> {
+class _NotificationsButtonState extends State<NotificationsButton> {
   final _repository = ClosetXRepository();
   List<DesignerNotification> _notifications = const [];
   RealtimeChannel? _channel;
@@ -584,7 +585,21 @@ class _DesignerNotificationsButtonState
       if (!mounted) return;
       _loadNotifications();
       _subscribe();
+      unawaited(_addSystemNotices());
     });
+  }
+
+  /// Shoppers get app-update and welcome-back notices in their feed.
+  Future<void> _addSystemNotices() async {
+    final session = SessionScope.of(context);
+    final userId = session.userId;
+    await session.ensureProfileLoaded();
+    if (!mounted || userId == null || !session.isShopper) return;
+    await SystemNotifications.sync(
+      userId: userId,
+      add: _repository.addSystemNotification,
+    );
+    if (mounted) await _loadNotifications();
   }
 
   void _subscribe() {
@@ -622,18 +637,40 @@ class _DesignerNotificationsButtonState
   Future<void> _openNotifications() async {
     final designerId = SessionScope.of(context).userId;
     if (designerId == null) return;
-    await showModalBottomSheet<void>(
+    final tapped = await showModalBottomSheet<DesignerNotification>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DesignerNotificationHistory(
+      builder: (_) => NotificationHistory(
         designerId: designerId,
         repository: _repository,
         onChanged: _loadNotifications,
+        isDesigner: SessionScope.of(context).profile?.isDesigner == true,
       ),
     );
-    if (mounted) await _loadNotifications();
+    if (!mounted) return;
+    if (tapped != null) _follow(tapped);
+    await _loadNotifications();
+  }
+
+  void _follow(DesignerNotification notification) {
+    final brandId = notification.brandId;
+    if (notification.isNewRelease && brandId != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => BrandProfileScreen(brandId: brandId),
+        ),
+      );
+    } else if (notification.isAppUpdate) {
+      unawaited(
+        AppUpdateService.openUpdate().catchError((Object error) {
+          debugPrint('Could not open the update: $error');
+        }),
+      );
+    } else if (notification.isInactivityNudge) {
+      const ShowTabNotification(browseTab).dispatch(context);
+    }
   }
 
   @override
@@ -685,32 +722,102 @@ class _DesignerNotificationsButtonState
   }
 }
 
-/// The designer's notification sheet: latest five first, the rest on request.
-class DesignerNotificationHistory extends StatefulWidget {
-  const DesignerNotificationHistory({
+/// Shopper Browse tab (Discover is 0).
+const browseTab = 1;
+
+/// Icon, tone, title and text for one notification.
+({IconData icon, bool good, String title, String body}) describeNotification(
+  DesignerNotification n,
+) {
+  final design = '“${n.designTitle ?? 'Your design'}”';
+  final reason = n.rejectionReason?.trim() ?? '';
+  if (n.isNewRelease) {
+    return (
+      icon: Icons.new_releases_rounded,
+      good: true,
+      title: 'New from ${n.brandName ?? 'a brand you follow'}',
+      body: '“${n.designTitle ?? 'A new design'}” just dropped. Tap to see it.',
+    );
+  }
+  if (n.isAppUpdate) {
+    return (
+      icon: Icons.system_update_rounded,
+      good: true,
+      title: 'App update available',
+      body: 'Version ${n.appVersion ?? 'new'} is ready. Tap to update.',
+    );
+  }
+  if (n.isInactivityNudge) {
+    return (
+      icon: Icons.waving_hand_rounded,
+      good: true,
+      title: 'New drops are waiting',
+      body: 'Browse the latest designs in ClosetX.',
+    );
+  }
+  if (n.isDesignSaved) {
+    return (
+      icon: Icons.bookmark_rounded,
+      good: true,
+      title: 'A shopper saved your design',
+      body: '$design was added to a shopper’s saved designs.',
+    );
+  }
+  final accepted = n.isAccepted;
+  if (n.isDesignReviewDecision) {
+    return (
+      icon: accepted ? Icons.check_rounded : Icons.close_rounded,
+      good: accepted,
+      title: accepted ? 'Your design was approved' : 'Your design was declined',
+      body: accepted
+          ? '$design was approved and is now available to shoppers.'
+          : '$design was declined. Reason: '
+                '${reason.isNotEmpty ? reason : 'No reason was provided.'}',
+    );
+  }
+  return (
+    icon: accepted ? Icons.check_rounded : Icons.close_rounded,
+    good: accepted,
+    title: accepted
+        ? 'Your designer application was accepted'
+        : 'Your designer application was declined',
+    body: accepted
+        ? 'Your brand is ready. You can now upload designs.'
+        : reason.isNotEmpty
+        ? reason
+        : 'Your application was not approved at this time.',
+  );
+}
+
+/// A signed-in user's notification sheet, in a System and an activity
+/// section. Each shows its latest five first, the rest on request. Pops with
+/// the tapped notification when it leads somewhere.
+class NotificationHistory extends StatefulWidget {
+  const NotificationHistory({
     required this.designerId,
     required this.repository,
     required this.onChanged,
+    this.isDesigner = true,
     super.key,
   });
 
+  /// The recipient's profile id (the column is named for its first use).
   final String designerId;
+  final bool isDesigner;
   final ClosetXRepository repository;
   final Future<void> Function() onChanged;
 
   @override
-  State<DesignerNotificationHistory> createState() =>
-      _DesignerNotificationHistoryState();
+  State<NotificationHistory> createState() => _NotificationHistoryState();
 }
 
-class _DesignerNotificationHistoryState
-    extends State<DesignerNotificationHistory> {
+class _NotificationHistoryState extends State<NotificationHistory> {
   static const _collapsedCount = 5;
 
   List<DesignerNotification> _notifications = const [];
   Object? _error;
   bool _isLoading = true;
-  bool _expanded = false;
+  final Set<String> _expanded = {};
 
   @override
   void initState() {
@@ -753,6 +860,15 @@ class _DesignerNotificationHistoryState
     }
   }
 
+  void _open(DesignerNotification notification) {
+    unawaited(_markRead(notification));
+    if (notification.isNewRelease ||
+        notification.isAppUpdate ||
+        notification.isInactivityNudge) {
+      Navigator.of(context).pop(notification);
+    }
+  }
+
   Future<void> _markAllRead() async {
     final before = _notifications;
     setState(() {
@@ -783,6 +899,10 @@ class _DesignerNotificationHistoryState
     isRead: isRead,
     rejectionReason: item.rejectionReason,
     designTitle: item.designTitle,
+    designId: item.designId,
+    brandId: item.brandId,
+    brandName: item.brandName,
+    dedupeKey: item.dedupeKey,
   );
 
   void _setRead(DesignerNotification notification, bool isRead) {
@@ -794,28 +914,142 @@ class _DesignerNotificationHistoryState
     });
   }
 
-  /// Older ones beyond the first five; zero once there are five or fewer.
-  int get _hiddenCount => _notifications.length > _collapsedCount
-      ? _notifications.length - _collapsedCount
-      : 0;
-
-  int get _visibleCount =>
-      _expanded ? _notifications.length : _notifications.length - _hiddenCount;
-
-  Widget _toggle() => Center(
-    child: TextButton.icon(
-      onPressed: () => setState(() => _expanded = !_expanded),
-      icon: Icon(
-        _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+  /// One titled section: its newest five first, the rest behind a toggle.
+  List<Widget> _section(
+    String title,
+    IconData icon,
+    String emptyText,
+    List<DesignerNotification> items,
+  ) {
+    final expanded = _expanded.contains(title);
+    final hidden = items.length > _collapsedCount
+        ? items.length - _collapsedCount
+        : 0;
+    final visible = expanded ? items : items.take(items.length - hidden);
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+        child: Row(
+          children: [
+            Icon(icon, size: 17, color: muted),
+            const SizedBox(width: 7),
+            Text(
+              title,
+              style: const TextStyle(fontWeight: FontWeight.w800, color: ink),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '${items.length}',
+              style: const TextStyle(color: muted, fontSize: 12),
+            ),
+          ],
+        ),
       ),
-      label: Text(
-        _expanded
-            ? 'Show less'
-            : 'Show $_hiddenCount older '
-                  '${_hiddenCount == 1 ? 'notification' : 'notifications'}',
+      if (items.isEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+          child: Text(
+            emptyText,
+            style: const TextStyle(color: muted, fontSize: 12),
+          ),
+        ),
+      for (final notification in visible)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _card(notification),
+        ),
+      if (hidden > 0)
+        Center(
+          child: TextButton.icon(
+            onPressed: () => setState(
+              () => expanded ? _expanded.remove(title) : _expanded.add(title),
+            ),
+            icon: Icon(
+              expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            ),
+            label: Text(
+              expanded
+                  ? 'Show less'
+                  : 'Show $hidden older '
+                        '${hidden == 1 ? 'notification' : 'notifications'}',
+            ),
+          ),
+        ),
+    ];
+  }
+
+  Widget _card(DesignerNotification notification) {
+    final look = describeNotification(notification);
+    return Material(
+      color: notification.isRead ? Colors.white : const Color(0xFFF2F6F2),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _open(notification),
+        child: Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: line),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                radius: 21,
+                backgroundColor: look.good ? sage : const Color(0xFFFFEEEE),
+                child: Icon(
+                  look.icon,
+                  color: look.good ? accent : Colors.red.shade700,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      look.title,
+                      style: TextStyle(
+                        fontWeight: notification.isRead
+                            ? FontWeight.w600
+                            : FontWeight.w800,
+                        color: ink,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      look.body,
+                      style: const TextStyle(
+                        color: muted,
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _formatDate(notification.createdAt),
+                      style: const TextStyle(color: muted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              if (!notification.isRead)
+                Container(
+                  width: 8,
+                  height: 8,
+                  margin: const EdgeInsets.only(top: 5, left: 8),
+                  decoration: const BoxDecoration(
+                    color: accent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   String _formatDate(DateTime date) {
     final local = date.toLocal();
@@ -847,9 +1081,11 @@ class _DesignerNotificationHistoryState
                       children: [
                         Text('Notifications', style: headingStyle(23)),
                         const SizedBox(height: 3),
-                        const Text(
-                          'Application updates and shopper activity',
-                          style: TextStyle(color: muted, fontSize: 12),
+                        Text(
+                          widget.isDesigner
+                              ? 'Application updates and shopper activity'
+                              : 'App updates and new releases',
+                          style: const TextStyle(color: muted, fontSize: 12),
                         ),
                       ],
                     ),
@@ -880,7 +1116,7 @@ class _DesignerNotificationHistoryState
                       onRetry: _load,
                     )
                   : _notifications.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Padding(
                         padding: EdgeInsets.all(24),
                         child: Column(
@@ -898,132 +1134,49 @@ class _DesignerNotificationHistoryState
                             ),
                             SizedBox(height: 5),
                             Text(
-                              'Application updates and design saves will appear here.',
-                              style: TextStyle(color: muted, fontSize: 12),
+                              widget.isDesigner
+                                  ? 'Application updates and design saves will appear here.'
+                                  : 'App updates and new releases from brands you follow will appear here.',
+                              style: const TextStyle(
+                                color: muted,
+                                fontSize: 12,
+                              ),
                             ),
                           ],
                         ),
                       ),
                     )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-                      itemCount: _visibleCount + (_hiddenCount > 0 ? 1 : 0),
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        if (index == _visibleCount) return _toggle();
-                        final notification = _notifications[index];
-                        final isSaved = notification.isDesignSaved;
-                        final isDesignReview =
-                            notification.isDesignReviewDecision;
-                        final accepted = notification.isAccepted;
-                        return Material(
-                          color: notification.isRead
-                              ? Colors.white
-                              : const Color(0xFFF2F6F2),
-                          borderRadius: BorderRadius.circular(16),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(16),
-                            onTap: () => _markRead(notification),
-                            child: Container(
-                              padding: const EdgeInsets.all(15),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: line),
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  CircleAvatar(
-                                    radius: 21,
-                                    backgroundColor: isSaved || accepted
-                                        ? sage
-                                        : const Color(0xFFFFEEEE),
-                                    child: Icon(
-                                      isSaved
-                                          ? Icons.bookmark_rounded
-                                          : accepted
-                                          ? Icons.check_rounded
-                                          : Icons.close_rounded,
-                                      color: isSaved || accepted
-                                          ? accent
-                                          : Colors.red.shade700,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          isSaved
-                                              ? 'A shopper saved your design'
-                                              : isDesignReview
-                                              ? accepted
-                                                    ? 'Your design was approved'
-                                                    : 'Your design was declined'
-                                              : accepted
-                                              ? 'Your designer application was accepted'
-                                              : 'Your designer application was declined',
-                                          style: TextStyle(
-                                            fontWeight: notification.isRead
-                                                ? FontWeight.w600
-                                                : FontWeight.w800,
-                                            color: ink,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 5),
-                                        Text(
-                                          isSaved
-                                              ? '“${notification.designTitle ?? 'Your design'}” was added to a shopper’s saved designs.'
-                                              : isDesignReview
-                                              ? accepted
-                                                    ? '“${notification.designTitle ?? 'Your design'}” was approved and is now available to shoppers.'
-                                                    : '“${notification.designTitle ?? 'Your design'}” was declined. Reason: ${notification.rejectionReason?.trim().isNotEmpty == true ? notification.rejectionReason! : 'No reason was provided.'}'
-                                              : accepted
-                                              ? 'Your brand is ready. You can now upload designs.'
-                                              : notification.rejectionReason
-                                                        ?.trim()
-                                                        .isNotEmpty ==
-                                                    true
-                                              ? notification.rejectionReason!
-                                              : 'Your application was not approved at this time.',
-                                          style: const TextStyle(
-                                            color: muted,
-                                            fontSize: 13,
-                                            height: 1.4,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          _formatDate(notification.createdAt),
-                                          style: const TextStyle(
-                                            color: muted,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (!notification.isRead)
-                                    Container(
-                                      width: 8,
-                                      height: 8,
-                                      margin: const EdgeInsets.only(
-                                        top: 5,
-                                        left: 8,
-                                      ),
-                                      decoration: const BoxDecoration(
-                                        color: accent,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      },
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+                      children: [
+                        ..._section(
+                          'System',
+                          Icons.campaign_outlined,
+                          widget.isDesigner
+                              ? 'Application and design review updates will appear here.'
+                              : 'App updates will appear here.',
+                          [
+                            for (final item in _notifications)
+                              if (!item.isActivity) item,
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        ..._section(
+                          widget.isDesigner
+                              ? 'Saves & activity'
+                              : 'New releases',
+                          widget.isDesigner
+                              ? Icons.bookmark_border_rounded
+                              : Icons.new_releases_outlined,
+                          widget.isDesigner
+                              ? 'When shoppers save your designs, it will show here.'
+                              : 'Tap the bell on a brand page to hear about its new designs.',
+                          [
+                            for (final item in _notifications)
+                              if (item.isActivity) item,
+                          ],
+                        ),
+                      ],
                     ),
             ),
           ],

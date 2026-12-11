@@ -11,9 +11,7 @@ void main() {
     if (isSupabaseConfigured) await initializeSupabase();
   });
 
-  testWidgets('sign in offers email/password and Google', (
-    tester,
-  ) async {
+  testWidgets('sign in offers email/password and Google', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
 
     expect(find.text('Continue with Google'), findsOneWidget);

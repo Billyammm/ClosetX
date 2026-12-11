@@ -10,6 +10,9 @@ const closetxWebUrl = String.fromEnvironment(
 /// Public storage bucket that holds designers' front/back artwork.
 const designImagesBucket = 'design-images';
 
+/// Public storage bucket that holds every account's profile photo.
+const avatarsBucket = 'avatars';
+
 bool get isSupabaseConfigured =>
     _projectUrl.trim().isNotEmpty && _anonKey.trim().isNotEmpty;
 

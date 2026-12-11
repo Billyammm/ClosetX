@@ -15,16 +15,19 @@ import 'messaging_screens.dart';
 
 /// A brand's public profile: followers and published designs.
 class BrandProfileScreen extends StatefulWidget {
-  const BrandProfileScreen({required this.brandId, super.key});
+  const BrandProfileScreen({required this.brandId, this.repository, super.key});
 
   final String brandId;
+
+  /// Tests pass a fake; the app uses the real one.
+  final ClosetXRepository? repository;
 
   @override
   State<BrandProfileScreen> createState() => _BrandProfileScreenState();
 }
 
 class _BrandProfileScreenState extends State<BrandProfileScreen> {
-  final _repository = ClosetXRepository();
+  late final _repository = widget.repository ?? ClosetXRepository();
   List<Garment>? _designs;
   Object? _error;
   bool _loadStarted = false;
@@ -78,6 +81,42 @@ class _BrandProfileScreenState extends State<BrandProfileScreen> {
           userId: userId,
           brandId: widget.brandId,
           isFollowing: isFollowing,
+        ),
+      );
+    } catch (error) {
+      if (mounted) _showMessage(friendlyNetworkError(error));
+    }
+  }
+
+  Future<void> _toggleReleaseAlerts() async {
+    final userId = SessionScope.of(context).userId;
+    if (userId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Sign in to get alerts for new releases.'),
+          action: SnackBarAction(
+            label: 'Sign in',
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (routeContext) => LoginScreen(
+                  shopperOnly: true,
+                  onContinue: () => Navigator.of(routeContext).pop(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    try {
+      await ClosetStoreScope.of(context).toggleReleaseAlertsOptimistic(
+        widget.brandId,
+        (enabled, wasFollowing) => _repository.setBrandReleaseAlerts(
+          userId: userId,
+          brandId: widget.brandId,
+          enabled: enabled,
+          isFollowing: wasFollowing,
         ),
       );
     } catch (error) {
@@ -169,7 +208,6 @@ class _BrandProfileScreenState extends State<BrandProfileScreen> {
 
   Widget _header(Brand brand, SessionStore session) {
     final isOwn = session.isSignedIn && brand.ownerId == session.userId;
-    final followers = brand.followerCount == 1 ? 'follower' : 'followers';
     final followIcon = Icon(
       brand.isFollowing ? Icons.check_rounded : Icons.add_rounded,
     );
@@ -182,33 +220,12 @@ class _BrandProfileScreenState extends State<BrandProfileScreen> {
           children: [
             BrandLogo(name: brand.name, logoUrl: brand.logoUrl, size: 64),
             const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(brand.name, style: headingStyle(24)),
-                  Text(
-                    [
-                      '${brand.followerCount} $followers',
-                      if (brand.location.isNotEmpty) brand.location,
-                    ].join(' · '),
-                    style: const TextStyle(color: muted),
-                  ),
-                ],
-              ),
-            ),
+            Expanded(child: BrandHeaderTitle(brand: brand)),
           ],
         ),
         if (brand.bio.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(brand.bio, style: const TextStyle(color: muted, height: 1.5)),
-        ],
-        if (brand.designerName != null || brand.designerPhotoUrl != null) ...[
-          const SizedBox(height: 16),
-          _DesignerBadge(
-            name: brand.designerName,
-            photoUrl: brand.designerPhotoUrl,
-          ),
         ],
         if (!isOwn) ...[
           const SizedBox(height: 14),
@@ -229,8 +246,19 @@ class _BrandProfileScreenState extends State<BrandProfileScreen> {
                         style: FilledButton.styleFrom(minimumSize: size),
                       ),
               ),
+              const SizedBox(width: 8),
+              IconButton.outlined(
+                tooltip: brand.releaseAlerts
+                    ? 'Turn off new release alerts'
+                    : 'Get alerts for new releases',
+                onPressed: _toggleReleaseAlerts,
+                isSelected: brand.releaseAlerts,
+                style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
+                icon: const Icon(Icons.notifications_none_rounded),
+                selectedIcon: const Icon(Icons.notifications_active_rounded),
+              ),
               if (brand.ownerId != null) ...[
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () => _message(brand),
@@ -263,7 +291,13 @@ class _HeaderSkeleton extends StatelessWidget {
               SizedBox(width: 14),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [TextBone(24, width: 150), TextBone(14, width: 100)],
+                children: [
+                  TextBone(24, width: 150),
+                  SizedBox(height: 6),
+                  TextBone(14, width: 110),
+                  SizedBox(height: 4),
+                  TextBone(13, width: 100),
+                ],
               ),
             ],
           ),
@@ -275,9 +309,49 @@ class _HeaderSkeleton extends StatelessWidget {
   );
 }
 
-/// The person behind the brand: round photo with their name below it.
-class _DesignerBadge extends StatelessWidget {
-  const _DesignerBadge({this.name, this.photoUrl});
+/// Brand name, then a small designer byline, then followers and location.
+class BrandHeaderTitle extends StatelessWidget {
+  const BrandHeaderTitle({required this.brand, super.key});
+
+  final Brand brand;
+
+  @override
+  Widget build(BuildContext context) {
+    final followers = brand.followerCount == 1 ? 'follower' : 'followers';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          brand.name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: headingStyle(24),
+        ),
+        if (brand.designerName != null || brand.designerPhotoUrl != null) ...[
+          const SizedBox(height: 6),
+          _DesignerByline(
+            name: brand.designerName,
+            photoUrl: brand.designerPhotoUrl,
+          ),
+        ],
+        const SizedBox(height: 4),
+        Text(
+          [
+            '${brand.followerCount} $followers',
+            if (brand.location.isNotEmpty) brand.location,
+          ].join(' · '),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: muted, fontSize: 13),
+        ),
+      ],
+    );
+  }
+}
+
+/// The person behind the brand: a 24 px photo with their name beside it.
+class _DesignerByline extends StatelessWidget {
+  const _DesignerByline({this.name, this.photoUrl});
 
   /// Null when the designer has not set a real name.
   final String? name;
@@ -290,36 +364,39 @@ class _DesignerBadge extends StatelessWidget {
     return Semantics(
       label: name == null ? 'Designer' : 'Designer $name',
       excludeSemantics: true,
-      child: Column(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           CircleAvatar(
-            radius: 36,
+            radius: 12,
             backgroundColor: sage,
             foregroundImage: photoUrl == null ? null : NetworkImage(photoUrl),
             // A photo that fails to load falls back to the initial below it.
             onForegroundImageError: photoUrl == null ? null : (_, _) {},
             child: name == null
-                ? const Icon(Icons.person_outline_rounded, color: ink)
+                ? const Icon(Icons.person_outline_rounded, size: 14, color: ink)
                 : Text(
                     name.characters.first.toUpperCase(),
-                    style: headingStyle(26),
+                    style: const TextStyle(
+                      color: ink,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            name ?? 'Designer',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: ink,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
+          const SizedBox(width: 7),
+          Flexible(
+            child: Text(
+              name ?? 'Designer',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: ink,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
-          if (name != null)
-            const Text(
-              'Designer',
-              style: TextStyle(color: muted, fontSize: 12),
-            ),
         ],
       ),
     );

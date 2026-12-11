@@ -165,21 +165,47 @@ class _DesignBanner extends StatelessWidget {
 Future<void> showGuestNameDialog(BuildContext context, String name) =>
     showDialog<void>(
       context: context,
-      builder: (_) => _GuestNameDialog(initialName: name),
+      builder: (_) => _NameDialog(
+        initialName: name,
+        title: 'Your guest name',
+        helperText: 'Designers see this until you sign in.',
+        save: SessionScope.of(context).updateGuestDisplayName,
+      ),
     );
 
-class _GuestNameDialog extends StatefulWidget {
-  const _GuestNameDialog({required this.initialName});
+/// Lets a signed-in shopper or designer change their display name.
+Future<void> showProfileNameDialog(BuildContext context, String name) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => _NameDialog(
+        initialName: name,
+        title: 'Your name',
+        helperText: 'Shown on your profile and in messages.',
+        save: SessionScope.of(context).updateFullName,
+      ),
+    );
+
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({
+    required this.initialName,
+    required this.title,
+    required this.helperText,
+    required this.save,
+  });
 
   final String initialName;
+  final String title;
+  final String helperText;
+  final Future<void> Function(String name) save;
 
   @override
-  State<_GuestNameDialog> createState() => _GuestNameDialogState();
+  State<_NameDialog> createState() => _NameDialogState();
 }
 
-class _GuestNameDialogState extends State<_GuestNameDialog> {
+class _NameDialogState extends State<_NameDialog> {
   late final _controller = TextEditingController(text: widget.initialName);
   String? _error;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -188,21 +214,31 @@ class _GuestNameDialogState extends State<_GuestNameDialog> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     if (_controller.text.trim().isEmpty) {
       setState(() => _error = 'Enter a name.');
       return;
     }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
-      await SessionScope.of(context).updateGuestDisplayName(_controller.text);
+      await widget.save(_controller.text);
       if (mounted) Navigator.of(context).pop();
     } catch (error) {
-      if (mounted) setState(() => _error = friendlyNetworkError(error));
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = friendlyNetworkError(error);
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Your guest name'),
+    title: Text(widget.title),
     content: TextField(
       controller: _controller,
       autofocus: true,
@@ -211,7 +247,7 @@ class _GuestNameDialogState extends State<_GuestNameDialog> {
       onSubmitted: (_) => _save(),
       decoration: InputDecoration(
         labelText: 'Display name',
-        helperText: 'Designers see this until you sign in.',
+        helperText: widget.helperText,
         errorText: _error,
       ),
     ),
@@ -220,7 +256,10 @@ class _GuestNameDialogState extends State<_GuestNameDialog> {
         onPressed: () => Navigator.of(context).pop(),
         child: const Text('Cancel'),
       ),
-      FilledButton(onPressed: _save, child: const Text('Save')),
+      FilledButton(
+        onPressed: _saving ? null : _save,
+        child: Text(_saving ? 'Saving…' : 'Save'),
+      ),
     ],
   );
 }
@@ -520,9 +559,14 @@ class _ConversationListState extends State<_ConversationList> {
     return ListTile(
       key: ValueKey(conversation.id),
       tileColor: unread ? sage : null,
-      leading: CircleAvatar(
-        backgroundColor: unread ? Colors.white : sage,
-        child: const Icon(Icons.chat_bubble_outline, color: ink),
+      // Who the other side is: the brand logo for shoppers and guests, the
+      // shopper's photo for designers (guests have none: their initial).
+      leading: BrandLogo(
+        name: title,
+        logoUrl: widget.isDesigner
+            ? conversation.shopperPhotoUrl
+            : conversation.designerLogoUrl,
+        size: 40,
       ),
       title: Text(
         title,

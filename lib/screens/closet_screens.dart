@@ -446,6 +446,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       );
       return;
     }
+    if (session.userId == widget.garment.designerId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("You can't rate your own design.")),
+      );
+      return;
+    }
     final existing = _reviews.where((review) => review.isMine).firstOrNull;
     var rating = _reviewDraft?.$1 ?? existing?.rating ?? 5;
     final controller = TextEditingController(
@@ -1655,18 +1661,18 @@ class _ProfileAvatar extends StatelessWidget {
   );
 }
 
-/// The designer's avatar: tap to upload or change their profile photo.
-class _DesignerPhotoButton extends StatefulWidget {
-  const _DesignerPhotoButton({required this.profile, required this.title});
+/// The account's avatar: tap to upload or change the profile photo.
+class _ProfilePhotoButton extends StatefulWidget {
+  const _ProfilePhotoButton({required this.profile, required this.title});
 
   final UserProfile profile;
   final String title;
 
   @override
-  State<_DesignerPhotoButton> createState() => _DesignerPhotoButtonState();
+  State<_ProfilePhotoButton> createState() => _ProfilePhotoButtonState();
 }
 
-class _DesignerPhotoButtonState extends State<_DesignerPhotoButton> {
+class _ProfilePhotoButtonState extends State<_ProfilePhotoButton> {
   /// The picked image, shown while it uploads.
   Uint8List? _uploading;
 
@@ -1677,7 +1683,7 @@ class _DesignerPhotoButtonState extends State<_DesignerPhotoButton> {
     if (photo == null || !mounted) return;
     setState(() => _uploading = photo.bytes);
     try {
-      await session.updateDesignerPhoto(photo);
+      await session.updateProfilePhoto(photo);
     } catch (error) {
       messenger.showSnackBar(
         SnackBar(content: Text(friendlyNetworkError(error))),
@@ -1837,9 +1843,8 @@ class _AccountCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              // Storage accepts photos only from approved designers.
-              if (profile?.isApprovedDesigner == true)
-                _DesignerPhotoButton(profile: profile!, title: title)
+              if (profile != null)
+                _ProfilePhotoButton(profile: profile, title: title)
               else
                 _ProfileAvatar(title: title),
               const SizedBox(width: 14),
@@ -1864,12 +1869,19 @@ class _AccountCard extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (!signedIn && guestName != null)
+                          if ((!signedIn && guestName != null) ||
+                              profile != null)
                             IconButton(
-                              tooltip: 'Change guest name',
+                              tooltip: profile != null
+                                  ? 'Change your name'
+                                  : 'Change guest name',
                               visualDensity: VisualDensity.compact,
-                              onPressed: () =>
-                                  showGuestNameDialog(context, guestName),
+                              onPressed: () => profile != null
+                                  ? showProfileNameDialog(
+                                      context,
+                                      profile.fullName,
+                                    )
+                                  : showGuestNameDialog(context, guestName!),
                               icon: const Icon(
                                 Icons.edit_outlined,
                                 size: 18,

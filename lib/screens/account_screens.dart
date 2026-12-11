@@ -22,13 +22,8 @@ import 'tryon_screen.dart';
 
 String _friendlyError(Object error) {
   if (error is LoginFailure) {
-    if (error.status == 423) {
-      if (error.adminLocked) {
-        return 'Too many failed attempts. Please contact an administrator for assistance.';
-      }
-      if (error.remainingSeconds > 0) {
-        return 'Too many failed attempts. Try again in ${error.remainingSeconds} seconds.';
-      }
+    if (error.status == 423 && error.remainingSeconds > 0) {
+      return 'Too many failed attempts. Try again in ${error.remainingSeconds} seconds.';
     }
     if (error.status == 401 && error.attemptsLeft > 0) {
       final attemptWord = error.attemptsLeft == 1 ? 'attempt' : 'attempts';
@@ -175,7 +170,6 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
@@ -226,11 +220,21 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  // One toggle shows or hides every password field on the screen.
+  Widget _passwordVisibilityToggle() => IconButton(
+    tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+    onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+    icon: Icon(
+      _obscurePassword
+          ? Icons.visibility_outlined
+          : Icons.visibility_off_outlined,
+    ),
+  );
+
   @override
   void dispose() {
     _session?.removeListener(_onSessionChanged);
     _lockTimer?.cancel();
-    _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
@@ -278,20 +282,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 26),
-                    if (_isCreatingAccount) ...[
-                      TextFormField(
-                        controller: _nameController,
-                        textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(
-                          labelText: 'Full name',
-                          prefixIcon: Icon(Icons.person_outline_rounded),
-                        ),
-                        validator: (value) => (value?.trim() ?? '').isEmpty
-                            ? 'Enter your name.'
-                            : null,
-                      ),
-                      const SizedBox(height: 14),
-                    ],
                     if (!_isResetPassword)
                       TextFormField(
                         controller: _emailController,
@@ -317,9 +307,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextFormField(
                         controller: _passwordController,
                         obscureText: _obscurePassword,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'New password',
-                          prefixIcon: Icon(Icons.lock_outline_rounded),
+                          prefixIcon: const Icon(Icons.lock_outline_rounded),
+                          suffixIcon: _passwordVisibilityToggle(),
                         ),
                         validator: (value) => (value?.length ?? 0) < 6
                             ? 'Use at least 6 characters.'
@@ -329,9 +320,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextFormField(
                         controller: _confirmPasswordController,
                         obscureText: _obscurePassword,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Confirm new password',
-                          prefixIcon: Icon(Icons.lock_reset_rounded),
+                          prefixIcon: const Icon(Icons.lock_reset_rounded),
+                          suffixIcon: _passwordVisibilityToggle(),
                         ),
                         validator: (value) => value != _passwordController.text
                             ? 'The passwords do not match.'
@@ -348,19 +340,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         decoration: InputDecoration(
                           labelText: 'Password',
                           prefixIcon: const Icon(Icons.lock_outline_rounded),
-                          suffixIcon: IconButton(
-                            tooltip: _obscurePassword
-                                ? 'Show password'
-                                : 'Hide password',
-                            onPressed: () => setState(
-                              () => _obscurePassword = !_obscurePassword,
-                            ),
-                            icon: Icon(
-                              _obscurePassword
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                            ),
-                          ),
+                          suffixIcon: _passwordVisibilityToggle(),
                         ),
                         validator: (value) {
                           if (value == null || value.isEmpty) {
@@ -590,7 +570,8 @@ class _LoginScreenState extends State<LoginScreen> {
       final password = _passwordController.text;
       if (_isCreatingAccount) {
         final isDesignerApplication = _role == AccountRole.designer;
-        final fullName = _nameController.text.trim();
+        // Starts as the part before @; changeable later in Profile.
+        final fullName = email.split('@').first;
         final signedIn = isDesignerApplication
             ? await session.signUp(
                 email: email,
@@ -627,7 +608,6 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         if (error is LoginFailure &&
             error.status == 423 &&
-            !error.adminLocked &&
             error.remainingSeconds > 0) {
           final seconds = error.remainingSeconds;
           setState(() => _lockRemaining = seconds);

@@ -20,7 +20,9 @@ class AppUpdateService {
   static Future<void> initialize() async {
     if (kIsWeb) return;
 
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
     const iosSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: true,
@@ -34,10 +36,7 @@ class AppUpdateService {
       onDidReceiveNotificationResponse: (response) async {
         final url = response.payload;
         if (url != null && url.isNotEmpty) {
-          await launchUrl(
-            Uri.parse(url),
-            mode: LaunchMode.externalApplication,
-          );
+          await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
         }
       },
     );
@@ -49,9 +48,11 @@ class AppUpdateService {
     await android?.requestNotificationsPermission();
   }
 
-  static Future<void> checkAndNotify() async {
-    if (kIsWeb) return;
-
+  /// The newest release if it is newer than this app, or null (also on web,
+  /// which is always current, and on any network or format problem).
+  static Future<({String version, String tag, String downloadUrl})?>
+  _newerRelease() async {
+    if (kIsWeb) return null;
     try {
       final package = await PackageInfo.fromPlatform();
       final response = await http
@@ -63,13 +64,13 @@ class AppUpdateService {
             },
           )
           .timeout(const Duration(seconds: 8));
-      if (response.statusCode != 200) return;
+      if (response.statusCode != 200) return null;
 
       final release = jsonDecode(response.body);
-      if (release is! Map<String, dynamic>) return;
+      if (release is! Map<String, dynamic>) return null;
       final tag = release['tag_name'];
       final version = tag is String ? _versionFromTag(tag) : null;
-      if (version == null || !_isNewer(version, package.version)) return;
+      if (version == null || !_isNewer(version, package.version)) return null;
 
       final assets = release['assets'];
       final apkUrl = assets is List
@@ -85,39 +86,57 @@ class AppUpdateService {
       final downloadUrl = apkUrl.isNotEmpty
           ? apkUrl
           : release['html_url'] as String?;
-      if (downloadUrl == null || downloadUrl.isEmpty) return;
-
-      final preferences = await SharedPreferences.getInstance();
-      if (preferences.getString(_lastNotifiedTagKey) == tag) return;
-
-      const androidDetails = AndroidNotificationDetails(
-        'app_updates',
-        'App updates',
-        channelDescription: 'Notifications about new ClosetX releases',
-        importance: Importance.high,
-        priority: Priority.high,
-      );
-      const iosDetails = DarwinNotificationDetails();
-      await _notifications.show(
-        id: _notificationId,
-        title: 'A new ClosetX update is available',
-        body: 'Update now for the latest improvements and fixes.',
-        notificationDetails: const NotificationDetails(
-          android: androidDetails,
-          iOS: iosDetails,
-        ),
-        payload: downloadUrl,
-      );
-      await preferences.setString(_lastNotifiedTagKey, tag);
+      if (downloadUrl == null || downloadUrl.isEmpty) return null;
+      return (version: version, tag: tag as String, downloadUrl: downloadUrl);
     } on TimeoutException {
-      return;
+      return null;
     } on http.ClientException {
-      return;
+      return null;
     } on FormatException {
-      return;
+      return null;
     } on StateError {
-      return;
+      return null;
     }
+  }
+
+  /// The version of a newer release, for the in-app notifications feed.
+  static Future<String?> latestNewerVersion() async =>
+      (await _newerRelease())?.version;
+
+  /// Opens the newest APK, or the releases page if it cannot be found.
+  static Future<void> openUpdate() async {
+    final url =
+        (await _newerRelease())?.downloadUrl ??
+        'https://github.com/$_repository/releases/latest';
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  }
+
+  static Future<void> checkAndNotify() async {
+    final release = await _newerRelease();
+    if (release == null) return;
+
+    final preferences = await SharedPreferences.getInstance();
+    if (preferences.getString(_lastNotifiedTagKey) == release.tag) return;
+
+    const androidDetails = AndroidNotificationDetails(
+      'app_updates',
+      'App updates',
+      channelDescription: 'Notifications about new ClosetX releases',
+      importance: Importance.high,
+      priority: Priority.high,
+    );
+    const iosDetails = DarwinNotificationDetails();
+    await _notifications.show(
+      id: _notificationId,
+      title: 'A new ClosetX update is available',
+      body: 'Update now for the latest improvements and fixes.',
+      notificationDetails: const NotificationDetails(
+        android: androidDetails,
+        iOS: iosDetails,
+      ),
+      payload: release.downloadUrl,
+    );
+    await preferences.setString(_lastNotifiedTagKey, release.tag);
   }
 
   static String? _versionFromTag(String tag) {
@@ -133,9 +152,7 @@ class AppUpdateService {
         .toList();
     for (var index = 0; index < 3; index++) {
       final latestPart = latestParts[index];
-      final currentPart = index < currentParts.length
-          ? currentParts[index]
-          : 0;
+      final currentPart = index < currentParts.length ? currentParts[index] : 0;
       if (latestPart != currentPart) return latestPart > currentPart;
     }
     return false;

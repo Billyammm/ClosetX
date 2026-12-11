@@ -1,4 +1,7 @@
+import 'package:closetx/data/closetx_repository.dart';
+import 'package:closetx/models/account.dart';
 import 'package:closetx/models/garment.dart';
+import 'package:closetx/screens/brand_profile_screen.dart';
 import 'package:closetx/screens/closet_screens.dart';
 import 'package:closetx/screens/messaging_screens.dart';
 import 'package:closetx/state/closet_store.dart';
@@ -7,6 +10,16 @@ import 'package:closetx/widgets/closet_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _BrandRepository extends ClosetXRepository {
+  @override
+  Future<Brand> loadBrandProfile(String brandId, {String? userId}) async =>
+      Brand(id: brandId, name: 'Loom', bio: '', location: '', ownerId: 'o');
+
+  @override
+  Future<List<Garment>> loadPublishedDesigns({String? brandId}) async =>
+      const [];
+}
 
 void main() {
   testWidgets('a guest sees their name and can change it', (tester) async {
@@ -111,4 +124,182 @@ void main() {
 
     expect(find.byType(InkWell), findsOneWidget);
   });
+
+  testWidgets('brand header: name, then small designer byline, then meta', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const longName = 'Lumban Embroidery House and Atelier Collective Studio';
+    const brand = Brand(
+      id: 'b',
+      name: longName,
+      bio: '',
+      location: 'Lumban, Laguna, Calabarzon, Philippines',
+      followerCount: 1,
+      designerName: 'Maria Clara de los Santos-Villanueva',
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(20),
+            child: Row(
+              children: [
+                SizedBox(width: 64),
+                SizedBox(width: 14),
+                Expanded(child: BrandHeaderTitle(brand: brand)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final title = tester.getTopLeft(find.text(longName));
+    final designer = tester.getTopLeft(
+      find.text('Maria Clara de los Santos-Villanueva'),
+    );
+    final meta = tester.getTopLeft(
+      find.text('1 follower · Lumban, Laguna, Calabarzon, Philippines'),
+    );
+    expect(title.dy, lessThan(designer.dy));
+    expect(designer.dy, lessThan(meta.dy));
+
+    final avatar = tester.getSize(find.byType(CircleAvatar));
+    expect(avatar.width, 24);
+    expect(find.text('M'), findsOneWidget);
+    final nameStyle = tester
+        .widget<Text>(find.text('Maria Clara de los Santos-Villanueva'))
+        .style!;
+    expect(nameStyle.fontSize, lessThan(24));
+  });
+
+  testWidgets('brand header has no byline without designer info', (
+    tester,
+  ) async {
+    const brand = Brand(id: 'b', name: 'Habi', bio: '', location: '');
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: BrandHeaderTitle(brand: brand)),
+      ),
+    );
+    expect(find.byType(CircleAvatar), findsNothing);
+    expect(find.text('0 followers'), findsOneWidget);
+  });
+
+  testWidgets('a guest tapping the release bell is asked to sign in', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final session = SessionStore();
+    final store = ClosetStore(garments: const []);
+    addTearDown(session.dispose);
+    addTearDown(store.dispose);
+
+    await tester.pumpWidget(
+      SessionScope(
+        store: session,
+        child: ClosetStoreScope(
+          store: store,
+          child: MaterialApp(
+            home: BrandProfileScreen(
+              brandId: 'b',
+              repository: _BrandRepository(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.notifications_none_rounded), findsOneWidget);
+    await tester.tap(find.byTooltip('Get alerts for new releases'));
+    await tester.pump();
+    expect(
+      find.text('Sign in to get alerts for new releases.'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(SnackBarAction, 'Sign in'), findsOneWidget);
+    // Nothing changed for the guest.
+    expect(store.brandProfile('b')!.releaseAlerts, isFalse);
+  });
+
+  testWidgets('the release bell is filled when alerts are on', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final session = SessionStore();
+    final store = ClosetStore(garments: const []);
+    addTearDown(session.dispose);
+    addTearDown(store.dispose);
+
+    await tester.pumpWidget(
+      SessionScope(
+        store: session,
+        child: ClosetStoreScope(
+          store: store,
+          child: MaterialApp(
+            home: BrandProfileScreen(
+              brandId: 'b',
+              repository: _BrandRepository(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    store.setBrandProfile(
+      store.brandProfile('b')!.copyWith(isFollowing: true, releaseAlerts: true),
+    );
+    await tester.pump();
+
+    expect(find.byIcon(Icons.notifications_active_rounded), findsOneWidget);
+    expect(find.byTooltip('Turn off new release alerts'), findsOneWidget);
+  });
+
+  test(
+    'release alerts follow the brand, revert on failure, end on unfollow',
+    () async {
+      final store = ClosetStore(garments: const []);
+      addTearDown(store.dispose);
+      store.setBrandProfile(
+        const Brand(
+          id: 'b',
+          name: 'B',
+          bio: '',
+          location: '',
+          followerCount: 2,
+        ),
+      );
+
+      await store.toggleReleaseAlertsOptimistic('b', (
+        enabled,
+        wasFollowing,
+      ) async {
+        expect(enabled, isTrue);
+        expect(wasFollowing, isFalse);
+      });
+      var brand = store.brandProfile('b')!;
+      expect(brand.releaseAlerts, isTrue);
+      expect(brand.isFollowing, isTrue);
+      expect(brand.followerCount, 3);
+
+      await expectLater(
+        store.toggleReleaseAlertsOptimistic(
+          'b',
+          (_, _) async => throw StateError('no'),
+        ),
+        throwsStateError,
+      );
+      expect(store.brandProfile('b')!.releaseAlerts, isTrue);
+
+      await store.toggleFollowOptimistic('b', (_) async {});
+      brand = store.brandProfile('b')!;
+      expect(brand.isFollowing, isFalse);
+      expect(brand.releaseAlerts, isFalse);
+      expect(brand.followerCount, 2);
+    },
+  );
 }

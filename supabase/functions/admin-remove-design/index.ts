@@ -62,7 +62,7 @@ Deno.serve(async (request: Request) => {
   });
   const { data: design, error: lookupError } = await adminClient
     .from('designs')
-    .select('id, front_image_path, back_image_path, thumbnail_path')
+    .select('id, designer_id, front_image_path, back_image_path, thumbnail_path')
     .eq('id', body.designId)
     .maybeSingle();
   if (lookupError) {
@@ -87,11 +87,16 @@ Deno.serve(async (request: Request) => {
     return jsonResponse(404, { error: 'Design was already removed.' });
   }
 
+  // Designers write these path columns themselves, so only delete files inside
+  // this design's owner folder; never another designer's artwork.
+  const ownerFolder = `${design.designer_id}/`;
   const imagePaths = [...new Set([
     design.front_image_path,
     design.back_image_path,
     design.thumbnail_path,
-  ].filter((path): path is string => typeof path === 'string' && path.length > 0))];
+  ].filter((path): path is string => typeof path === 'string'
+    && path.startsWith(ownerFolder)
+    && !path.split('/').includes('..')))];
   if (!imagePaths.length) return jsonResponse(200, { success: true });
 
   const { error: storageError } = await adminClient.storage

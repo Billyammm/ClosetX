@@ -121,7 +121,8 @@ if (loginForm) {
             if (sessionError) throw sessionError;
 
             if (!(await isClosetXAdmin())) {
-                const { error: signOutError } = await closetxSupabase.auth.signOut({ scope: 'global' });
+                // Local only: a shopper or designer trying this page keeps their app sessions.
+                const { error: signOutError } = await closetxSupabase.auth.signOut({ scope: 'local' });
                 if (signOutError) throw signOutError;
                 throw new Error('Access denied. An administrator must grant your account access.');
             }
@@ -158,7 +159,6 @@ async function sendResetEmail(email) {
         { body: { action: 'forgot', email } },
     );
     if (error) throw error;
-    if (data?.adminLocked) throw new Error('Your account is locked. Please contact an administrator.');
     return data;
 }
 

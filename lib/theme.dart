@@ -44,6 +44,31 @@ ThemeData buildClosetTheme() {
         );
       }),
     ),
+    // White cards on a soft ink scrim; no Material tint, which turned pink.
+    dialogTheme: DialogThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      barrierColor: ink.withValues(alpha: 0.45),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: const BorderSide(color: line),
+      ),
+      titleTextStyle: headingStyle(22),
+      contentTextStyle: const TextStyle(
+        color: muted,
+        fontSize: 15,
+        height: 1.5,
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      modalBarrierColor: ink.withValues(alpha: 0.45),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Colors.white,

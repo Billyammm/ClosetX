@@ -113,10 +113,39 @@ class ClosetStore extends ChangeNotifier {
       before.copyWith(
         isFollowing: follow,
         followerCount: before.followerCount + (follow ? 1 : -1),
+        // Unfollowing deletes the follow row, and its alerts with it.
+        releaseAlerts: follow && before.releaseAlerts,
       ),
     );
     try {
       await commit(follow);
+    } catch (_) {
+      setBrandProfile(before);
+      rethrow;
+    } finally {
+      _followPendingIds.remove(brandId);
+    }
+  }
+
+  /// Flips release alerts for a loaded brand. Turning them on also follows
+  /// it. [commit] gets the new value and whether the brand was followed.
+  Future<void> toggleReleaseAlertsOptimistic(
+    String brandId,
+    Future<void> Function(bool enabled, bool wasFollowing) commit,
+  ) async {
+    final before = _brands[brandId];
+    if (before == null || !_followPendingIds.add(brandId)) return;
+    final enable = !before.releaseAlerts;
+    final follows = !before.isFollowing && enable;
+    setBrandProfile(
+      before.copyWith(
+        releaseAlerts: enable,
+        isFollowing: before.isFollowing || enable,
+        followerCount: before.followerCount + (follows ? 1 : 0),
+      ),
+    );
+    try {
+      await commit(enable, before.isFollowing);
     } catch (_) {
       setBrandProfile(before);
       rethrow;

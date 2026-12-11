@@ -99,6 +99,10 @@ class DesignerNotification {
     this.status,
     this.rejectionReason,
     this.designTitle,
+    this.designId,
+    this.brandId,
+    this.brandName,
+    this.dedupeKey,
   });
 
   factory DesignerNotification.fromRow(Map<String, dynamic> row) =>
@@ -110,6 +114,10 @@ class DesignerNotification {
         isRead: row['is_read'] as bool? ?? false,
         rejectionReason: row['rejection_reason'] as String?,
         designTitle: row['design_title'] as String?,
+        designId: row['design_id'] as String?,
+        brandId: row['brand_id'] as String?,
+        brandName: row['brand_name'] as String?,
+        dedupeKey: row['dedupe_key'] as String?,
       );
 
   final String id;
@@ -119,8 +127,23 @@ class DesignerNotification {
   final bool isRead;
   final String? rejectionReason;
   final String? designTitle;
+  final String? designId;
+  final String? brandId;
+  final String? brandName;
+
+  /// `release:<design>`, `app_update:<version>` or `inactivity:<date>`.
+  final String? dedupeKey;
 
   bool get isDesignSaved => type == 'design_saved';
+  bool get isNewRelease => type == 'new_release';
+  bool get isAppUpdate => type == 'app_update';
+  bool get isInactivityNudge => type == 'inactivity_nudge';
+
+  /// Saves and releases; everything else is a system notice.
+  bool get isActivity => isDesignSaved || isNewRelease;
+
+  String? get appVersion =>
+      isAppUpdate ? dedupeKey?.substring('app_update:'.length) : null;
   bool get isDesignReviewDecision => type == 'design_review_decision';
   bool get isAccepted => status == 'approved';
 }
@@ -139,6 +162,7 @@ class Brand {
     this.ownerId,
     this.followerCount = 0,
     this.isFollowing = false,
+    this.releaseAlerts = false,
     this.designerName,
     this.designerPhotoUrl,
   });
@@ -171,6 +195,9 @@ class Brand {
   final int followerCount;
   final bool isFollowing;
 
+  /// The viewer gets a notification when this brand publishes a design.
+  final bool releaseAlerts;
+
   /// Only loaded for the public profile.
   final String? designerName;
   final String? designerPhotoUrl;
@@ -180,6 +207,7 @@ class Brand {
   Brand copyWith({
     int? followerCount,
     bool? isFollowing,
+    bool? releaseAlerts,
     String? designerName,
     String? designerPhotoUrl,
   }) => Brand(
@@ -195,6 +223,7 @@ class Brand {
     ownerId: ownerId,
     followerCount: followerCount ?? this.followerCount,
     isFollowing: isFollowing ?? this.isFollowing,
+    releaseAlerts: releaseAlerts ?? this.releaseAlerts,
     designerName: designerName ?? this.designerName,
     designerPhotoUrl: designerPhotoUrl ?? this.designerPhotoUrl,
   );
@@ -251,7 +280,9 @@ class Conversation {
     this.updatedAt,
     this.garmentId,
     this.designerName,
+    this.designerLogoUrl,
     this.shopperName,
+    this.shopperPhotoUrl,
     this.garmentTitle,
     this.lastMessage,
     this.lastMessageAt,
@@ -273,7 +304,9 @@ class Conversation {
         : null,
     garmentId: row['design_id'] as String?,
     designerName: row['designer_name'] as String?,
+    designerLogoUrl: row['designer_logo_url'] as String?,
     shopperName: row['shopper_name'] as String?,
+    shopperPhotoUrl: row['shopper_photo_url'] as String?,
     garmentTitle: row['design_title'] as String?,
     lastMessage: row['last_message'] as String?,
     lastMessageAt: _time(row['last_message_at']),
@@ -295,7 +328,13 @@ class Conversation {
   final DateTime? updatedAt;
   final String? garmentId;
   final String? designerName;
+
+  /// The designer's brand logo, shown to the shopper or guest.
+  final String? designerLogoUrl;
   final String? shopperName;
+
+  /// The shopper's profile photo, shown to the designer.
+  final String? shopperPhotoUrl;
   final String? garmentTitle;
 
   /// Text of the newest message, the inbox preview.

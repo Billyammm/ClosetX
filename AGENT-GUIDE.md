@@ -22,7 +22,7 @@ Stack: Flutter 3.47.9 / Dart `^3.8.0`; Supabase (Auth, Postgres + RLS, Storage, 
 | `lib/widgets/tryon_view_web.dart`, `tryon_view_stub.dart` | Embed/bridge the try-on page (web iframe / Android WebView) | Try-on integration |
 | `web/tryon/index.html`, `shirt.glb`, `crop_top.glb` | three.js + MediaPipe runtime; try-on visuals and behavior | Try-on changes (not the Flutter app) |
 | `supabase/migrations/*.sql` | Schema, timestamp order. Base is `20261006000000`; later files are additive | Schema changes. Read the newest first for current shape, base for origin |
-| `supabase/functions/*/index.ts` | 6 Edge Functions: account security, lockout, password reset, designer application review, admin removal functions (sign-up uses Supabase Auth directly) | Auth/admin/server logic |
+| `supabase/functions/*/index.ts` | 5 Edge Functions: lockout, password reset, designer application review, admin removal functions (sign-up uses Supabase Auth directly) | Auth/admin/server logic |
 | `admin-dashboard/` | Separate static dashboard (`VERSION` 1.2.4), own Supabase client, admin moderation/charts | Dashboard changes |
 | `scripts/install-latest-app.ps1` / `.cmd` | Release installer that rebuilds and installs the signed APK | Android updates |
 | `.github/workflows/*` | `web-deploy.yml` (main → Vercel) and `android-release.yml` (`v*` tag → signed APK + GitHub Release) | CI/deploy changes |
@@ -45,18 +45,19 @@ Ignore for exploration: `node_modules/`, `.dart_tool/`, `build/`, `android/.grad
 - `profiles`: id → `auth.users`, email, full_name, role, designer_status, rejection/review timestamps, fit_profile, lockout counters.
 - `brands`: one per approved designer; `owner_id` → `profiles`.
 - `designs`: brand_id, designer_id, title, description, price, category, shirt_color, front/back images + paths, thumbnail, review_status, is_published, rejection/review, print-fit scale/offset, size chart, made-to-order.
-- `design_reviews`, `saved_designs`, `feedback`, `designer_application_notifications`.
+- `design_reviews`, `saved_designs`, `feedback`, `designer_application_notifications` (every signed-in user's feed despite the name: `designer_id` = recipient; types `application_decision`, `design_saved`, `design_review_decision`, `new_release`, `app_update`, `inactivity_nudge`; `dedupe_key` unique per recipient).
+- `brand_follows`: user_id, brand_id, `notify_releases` (brand-page bell; release trigger on `designs`).
 - `conversations`, `messages`, `design_questions`, `guest_inquiries`.
 - Security: `login_ip_attempts`, `password_reset_tokens`, `password_reset_requests`, `admin_notifications`, `admin_audit_log`.
-- Storage: bucket `design-images`, path `{user_id}/…`; public read, owner-only write; 10 MB; PNG/JPEG/WebP.
+- Storage: bucket `design-images` (artwork + brand logos), path `{user_id}/{brand_id}/…`; public read, owner-only write; 10 MB; PNG/JPEG/WebP. Bucket `avatars` (profile photos), path `{user_id}/avatar-…`; public read, owner-only write; 2 MB. Old photos may still sit in `design-images/{user_id}/profile/` until `scripts/move-avatars.mjs` is run.
 - Exact columns live in the migrations. Don't paraphrase the schema in code; read the migration for the real columns.
 
 ## Core flows
 
 1. **Designer application → approval:** sign up as designer (`designer_status = pending`) → admin accepts in dashboard → `approved` → can create a brand and upload designs. Rejection stores a reason.
 2. **Design lifecycle:** upload front/back artwork (10 MB, PNG/JPEG/WebP) + price/category/color → submit (pending, unpublished) → admin reviews → approved → published. Designer edits reset review to pending/unpublished via trigger. Admin can hide/delete.
-3. **Shopper:** browse as guest or signed in → open design → 3D/camera try-on → save to Fitting List (account required) or message/inquire. Saves are private; save counts are visible to designer/admin.
-4. **Admin:** dashboard login (admin app metadata) → applications, design approvals, account lockouts/unlock, audit log, feedback, charts. Removal functions clean Storage objects and delete Auth users (service role server-side only).
+3. **Shopper:** browse as guest or signed in → open design → 3D/camera try-on → save to Fitting List (account required) or message/inquire. Saves are private; save counts are visible to designer/admin. Signed-in users get the Discover bell (`NotificationsButton` / `NotificationHistory` in `discover_screen.dart`): shoppers see System (app update, inactivity nudge via `lib/services/system_notifications.dart`) and New releases (brands whose bell they turned on).
+4. **Admin:** dashboard login (admin app metadata) → applications, design approvals, feedback, charts. Wrong passwords only cause timed cooldowns (30 s, 1 min, then 5 min); there is no permanent lock and no admin unlock. Removal functions clean Storage objects and delete Auth users (service role server-side only).
 5. **Try-on:** design row → front/back image URLs, shirt color, model (`shirt.glb` / `crop_top.glb`), pattern mode, size, print-fit scale/offset → `postMessage` to the try-on page → 3D or camera overlay. Artwork maps the full canvas to shirt bounds (including sleeves); transparent areas show the shirt color, which is auto-matched from artwork.
 
 ## Commands
@@ -118,7 +119,7 @@ Deploy:
 | New catalog field | Migration + `NewDesign`/`Garment` + repository select/mapping + screens |
 | New screen/feature | `lib/screens` + `lib/app.dart` nav + state if needed |
 | New table/RPC | Migration + repository or Edge Function; update dashboard if it reads it |
-| Auth/lockout/password reset | `login-with-lockout`, `password-security`, `admin-account-security` + security migration |
+| Auth/lockout/password reset | `login-with-lockout`, `password-security` + security migrations (`20261218000000_timer_only_lockout.sql`) |
 | Designer application review | Dashboard JS + `review-designer-application` (email) + `profiles` status |
 | Design approval / print fit | Dashboard + `admin-remove-design`; print-fit migration for new columns |
 | Try-on visuals/behavior | `web/tryon/index.html`, `web/tryon/*.glb`, `tryon_view_web.dart`/`tryon_view_stub.dart`, model params |

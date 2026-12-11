@@ -56,7 +56,7 @@ Deno.serve(async (request: Request) => {
 
   const { data: profile } = await adminClient
     .from('profiles')
-    .select('id, is_admin_locked, failed_attempts, lockout_stage, locked_until')
+    .select('id')
     .eq('email', email)
     .maybeSingle();
 
@@ -67,12 +67,6 @@ Deno.serve(async (request: Request) => {
     );
     if (lockError) return jsonResponse(500, { error: 'Could not verify account status.' });
     if (lockState?.allowed === false) {
-      if (lockState.adminLocked) {
-        return jsonResponse(423, {
-          error: 'Too many failed attempts. Please contact an administrator for assistance.',
-          adminLocked: true,
-        });
-      }
       return jsonResponse(423, {
         error: `Try again in ${lockState.remainingSeconds} seconds`,
         remainingSeconds: lockState.remainingSeconds,
@@ -108,12 +102,6 @@ Deno.serve(async (request: Request) => {
         p_user_id: profile.id,
         p_ip: ip,
       });
-      if (failure?.adminLocked) {
-        return jsonResponse(423, {
-          error: 'Too many failed attempts. Please contact an administrator for assistance.',
-          adminLocked: true,
-        });
-      }
       if (failure?.locked) {
         return jsonResponse(423, {
           error: `Try again in ${failure.remainingSeconds} seconds`,

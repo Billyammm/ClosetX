@@ -70,16 +70,10 @@ Deno.serve(async (request: Request) => {
 
     const { data: profile } = await adminClient
       .from('profiles')
-      .select('id, email, full_name, is_admin_locked')
+      .select('id, email, full_name')
       .eq('email', email)
       .maybeSingle();
     if (!profile) return jsonResponse(200, { success: true, message: genericMessage });
-    if (profile.is_admin_locked) {
-      return jsonResponse(423, {
-        error: 'Your account is locked. Please contact an administrator.',
-        adminLocked: true,
-      });
-    }
 
     const accountRequests = await adminClient
       .from('password_reset_tokens')
@@ -179,18 +173,6 @@ Deno.serve(async (request: Request) => {
     if (!resetToken || resetToken.used_at
       || new Date(resetToken.expires_at).getTime() <= Date.now()) {
       return jsonResponse(400, { error: 'This password reset link is invalid or expired.' });
-    }
-
-    const { data: profile } = await adminClient
-      .from('profiles')
-      .select('is_admin_locked')
-      .eq('id', resetToken.user_id)
-      .maybeSingle();
-    if (profile?.is_admin_locked) {
-      return jsonResponse(423, {
-        error: 'Your account is locked. Please contact an administrator.',
-        adminLocked: true,
-      });
     }
 
     // Claim the link before using it, so two requests cannot both succeed.
