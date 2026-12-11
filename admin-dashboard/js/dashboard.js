@@ -363,10 +363,24 @@ async function loadDashboard() {
     }
 }
 
+// Supabase returns at most 1000 rows per request and silently drops the rest,
+// so every list is read in pages. buildQuery must have a stable order.
+async function fetchAllPages(buildQuery, what, pageSize = 1000) {
+    const rows = [];
+    for (;;) {
+        const { data, error } = await buildQuery().range(rows.length, rows.length + pageSize - 1);
+        if (error) throw new Error(`Could not load ${what}: ${error.message}`);
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) return rows;
+    }
+}
+
 async function loadDesignSaveCounts() {
-    const { data, error } = await closetxSupabase.rpc('get_design_save_counts');
-    if (error) throw new Error(`Could not load shopper saves: ${error.message}`);
-    return new Map((data || []).map((row) => [row.design_id, Number(row.save_count)]));
+    const data = await fetchAllPages(
+        () => closetxSupabase.rpc('get_design_save_counts').order('design_id'),
+        'shopper saves',
+    );
+    return new Map(data.map((row) => [row.design_id, Number(row.save_count)]));
 }
 
 async function loadShopperCount() {
@@ -379,13 +393,13 @@ async function loadShopperCount() {
 }
 
 async function loadDesigns() {
-    const { data, error } = await closetxSupabase
+    const data = await fetchAllPages(() => closetxSupabase
         .from('designs')
         .select('id, designer_id, brand_id, title, description, front_image_url, back_image_url, thumbnail_url, price, category, shirt_color, garment_template, pattern_mode, front_print_scale, front_print_offset_x, front_print_offset_y, back_print_scale, back_print_offset_x, back_print_offset_y, is_published, review_status, rejection_reason, created_at, brands(name, bio, location, logo_url)')
-        .order('created_at', { ascending: false });
-    if (error) throw new Error(`Could not load designs: ${error.message}`);
+        .order('created_at', { ascending: false })
+        .order('id'), 'designs');
 
-    allDesigns = (data || []).map((design) => ({
+    allDesigns = data.map((design) => ({
         ...design,
         status: design.review_status,
         designer: allDesigners.find((designer) => designer.id === design.designer_id)
@@ -393,20 +407,12 @@ async function loadDesigns() {
     }));
 }
 
-async function loadAllDesignColorSources() {
-    const pageSize = 500;
-    const designs = [];
-    for (let offset = 0; ; offset += pageSize) {
-        const { data, error } = await closetxSupabase
-            .from('designs')
-            .select('id, title, front_image_url, back_image_url')
-            .order('created_at', { ascending: true })
-            .order('id', { ascending: true })
-            .range(offset, offset + pageSize - 1);
-        if (error) throw new Error(`Could not load designs for color matching: ${error.message}`);
-        designs.push(...(data || []));
-        if (!data || data.length < pageSize) return designs;
-    }
+function loadAllDesignColorSources() {
+    return fetchAllPages(() => closetxSupabase
+        .from('designs')
+        .select('id, title, front_image_url, back_image_url')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true }), 'designs for color matching', 500);
 }
 
 function artworkImageUrl(value) {
@@ -559,20 +565,20 @@ async function recalculateAllShirtColors() {
 }
 
 async function loadDesigners() {
-    const { data: profiles, error: profileError } = await closetxSupabase
+    const profiles = await fetchAllPages(() => closetxSupabase
         .from('profiles')
         .select('id, email, full_name, role, designer_status, designer_rejection_reason, created_at')
         .eq('role', 'designer')
-        .order('created_at', { ascending: false });
-    if (profileError) throw new Error(`Could not load designer applications: ${profileError.message}`);
+        .order('created_at', { ascending: false })
+        .order('id'), 'designer applications');
 
-    const { data: brands, error: brandError } = await closetxSupabase
+    const brands = await fetchAllPages(() => closetxSupabase
         .from('brands')
-        .select('id, owner_id, name, bio, location, logo_url, created_at');
-    if (brandError) throw new Error(`Could not load designer brands: ${brandError.message}`);
+        .select('id, owner_id, name, bio, location, logo_url, created_at')
+        .order('id'), 'designer brands');
 
-    const brandsByOwner = new Map((brands || []).map((brand) => [brand.owner_id, brand]));
-    allDesigners = (profiles || []).map((profile) => {
+    const brandsByOwner = new Map(brands.map((brand) => [brand.owner_id, brand]));
+    allDesigners = profiles.map((profile) => {
         const brand = brandsByOwner.get(profile.id);
         return {
             ...profile,
@@ -597,23 +603,22 @@ async function loadDesigners() {
 
 async function loadFeedback() {
     allFeedback = [];
-    const { data, error } = await closetxSupabase
+    allFeedback = await fetchAllPages(() => closetxSupabase
         .from('feedback')
         .select('id, user_id, author_name, author_email, message, rating, created_at')
-        .order('created_at', { ascending: false });
-    if (error) throw new Error(`Could not load customer feedback: ${error.message}`);
-    allFeedback = data || [];
+        .order('created_at', { ascending: false })
+        .order('id'), 'customer feedback');
 }
 
 async function loadDesignReviews() {
     allDesignReviews = [];
-    const { data, error } = await closetxSupabase
+    const data = await fetchAllPages(() => closetxSupabase
         .from('design_reviews')
         .select('id, design_id, user_id, author_name, rating, comment, created_at, profiles(full_name, email)')
-        .order('created_at', { ascending: false });
-    if (error) throw new Error(`Could not load design reviews: ${error.message}`);
+        .order('created_at', { ascending: false })
+        .order('id'), 'design reviews');
     const designsById = new Map(allDesigns.map((design) => [design.id, design]));
-    allDesignReviews = (data || [])
+    allDesignReviews = data
         .map((review) => ({ ...review, design: designsById.get(review.design_id) }))
         .filter((review) => review.design?.is_published);
 }

@@ -96,38 +96,36 @@ class ClosetXRepository {
   // ---------------------------------------------------------------------------
 
   Future<List<Garment>> loadPublishedDesigns({String? brandId}) async {
-    final rows = await retryTransient(() {
+    final rows = await _allPages(() {
       var query = _client
           .from('designs')
           .select(_designColumns)
           .eq('is_published', true);
       if (brandId != null) query = query.eq('brand_id', brandId);
-      return query.order('created_at', ascending: false);
+      // id breaks ties so pages never overlap or skip a row.
+      return query.order('created_at', ascending: false).order('id');
     });
     // Popularity is decoration: without it the catalog still shows.
-    final saveCounts = await _optional(
-      () => _client.rpc('get_published_design_save_counts'),
+    final stats = await _optional(
+      () => _allPages(
+        () => _client
+            .rpc('get_published_design_stats', params: {'p_brand_id': ?brandId})
+            .order('design_id'),
+      ),
     );
-    final saveCountsByDesign = {
-      for (final row in (saveCounts as List? ?? const []).cast<Map>())
-        row['design_id'] as String: (row['save_count'] as num).toInt(),
+    final statsByDesign = {
+      for (final row in stats ?? const <Map<String, dynamic>>[])
+        row['design_id'] as String: row,
     };
-    final reviewRows = await _optional(
-      () => _client.from('design_reviews').select('design_id, rating'),
-    );
-    final ratingsByDesign = <String, List<int>>{};
-    for (final row in reviewRows ?? const <Map<String, dynamic>>[]) {
-      final designId = row['design_id'] as String;
-      ratingsByDesign.putIfAbsent(designId, () => []).add(row['rating'] as int);
-    }
     return rows
-        .map(
-          (row) => _garmentFromRow(
+        .map((row) {
+          final stat = statsByDesign[row['id'] as String];
+          return _garmentFromRow(
             row,
-            saveCount: saveCountsByDesign[row['id'] as String] ?? 0,
-            ratingAverage: _averageRating(ratingsByDesign[row['id'] as String]),
-          ),
-        )
+            saveCount: (stat?['save_count'] as num?)?.toInt() ?? 0,
+            ratingAverage: (stat?['rating_average'] as num?)?.toDouble() ?? 0,
+          );
+        })
         .toList(growable: false);
   }
 
@@ -140,9 +138,24 @@ class ClosetXRepository {
     }
   }
 
-  double _averageRating(List<int>? ratings) {
-    if (ratings == null || ratings.isEmpty) return 0;
-    return ratings.reduce((total, rating) => total + rating) / ratings.length;
+  static const _pageSize = 1000;
+
+  /// Reads every row, [_pageSize] at a time: Supabase returns at most 1000
+  /// rows per request by default, and silently drops the rest. [query] must
+  /// have a stable order.
+  // shortcut: a short page ends the read, so a server max-rows setting below
+  // 1000 would still truncate; lower _pageSize if that setting is changed.
+  Future<List<Map<String, dynamic>>> _allPages(
+    PostgrestTransformBuilder<dynamic> Function() query,
+  ) async {
+    final all = <Map<String, dynamic>>[];
+    while (true) {
+      final page = await retryTransient(
+        () => query().range(all.length, all.length + _pageSize - 1),
+      );
+      all.addAll((page as List).cast<Map<String, dynamic>>());
+      if (page.length < _pageSize) return all;
+    }
   }
 
   RealtimeChannel subscribeToDesignChanges({
