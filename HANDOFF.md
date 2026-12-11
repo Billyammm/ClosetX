@@ -24,7 +24,19 @@ Open work, plus the latest finished work that is not yet committed or verified.
 - **Email setup:**
   - Supabase Auth email (sign-up confirmation) goes through custom SMTP on the owner's Gmail. "Confirm email" is on, and the access token hook is enabled.
   - Reset and decision emails go through EmailJS.
-- **Audit items still open:** M3–M6 and L1–L10 from the 2026-12-11 audit, plus the to-do list from the ownership + admin-flow audits below.
+- **Audit items from the first 2026-12-11 audit** (listed here because they were never written down):
+  - Done: M4 (photo links, fixed by S6). M5 partly: wrong-password replies are now the same; the per-account cooldown can still be triggered by others (built in).
+  - M3 + M6: guest chat and three tables (`guest_inquiries` and others) accept anonymous inserts with no overall limit. Needs per-IP limits (tied to A3).
+  - L1: `revoke … from public` leaves Supabase's default `anon` grant on RPCs like `set_conversation_unread`, `hide_conversation`, `set_initial_google_role`. Harmless today (they check `auth.uid()`), but should be revoked from `anon`.
+  - L2: `design-images` update/delete policies don't require an approved designer (a rejected designer can replace uploaded files).
+  - L3: designers receive `guest_token_hash` through `conversations` and Realtime (not exploitable, but shouldn't be sent).
+  - L4: a deleted thread stays hidden for the session even if a new message brings it back (`_ConversationListState._deleted`).
+  - L5: duplicate brand-only threads can be created by two requests at once (unique rule ignores null `design_id`).
+  - L6: tab positions change meaning when the profile loads (a tap on Saved can become My Designs).
+  - L7: Android package is still `com.example.closetx` (Play Store rejects it); release builds fall back to debug signing if `key.properties` is missing.
+  - L8: guests poll every 3 s (chat, inbox) and 15 s (badge), even in background tabs.
+  - L9: a Google shopper can call `set_initial_google_role('designer')` any time (only creates a pending application).
+  - L10: no tests for `brand_profile_screen`, `app_update_service`, `sizing_service`, database rules, or Google/pushed sign-in paths.
 
 ## To do: ownership and admin-flow audits (2026-12-11, S1–S6, A1, A2, A4 done; A3 skipped by owner for now)
 
