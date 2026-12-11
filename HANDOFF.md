@@ -4,7 +4,7 @@ Open work, plus the latest finished work that is not yet committed or verified.
 
 ## Start here next session (written 2026-12-11)
 
-- **Last release:** v1.1.7 (2026-12-11): commit `b388eed` (all the work in the sections below; the "not committed" labels there are out of date) plus the bump to `1.1.7+17`, tagged `v1.1.7`. The admin dashboard is a separate Vercel project: check that it redeployed.
+- **Last release:** v1.1.8 (2026-12-11): commit `faed44b` (same sign-in error for every wrong password, no attempts-left hint) plus the bump to `1.1.8+18`, tagged `v1.1.8`. Previous: v1.1.7 (`b388eed`, profile photos, notifications, security fixes).
 - **Mixed working tree:** another session made the avatars bucket, inbox avatars, shopper notifications, designer notification sections and `discover_screen.dart` changes. Ask the owner what goes in the next commit before committing. Never commit `.claude/skills/`, `docs/`, `graphify-out/cache/` or `supabase/.temp/cli-latest`.
 - **Last checks:** `flutter analyze` was clean and 58 tests passed, before the other session's later edits.
 - **Waiting on the owner:**
