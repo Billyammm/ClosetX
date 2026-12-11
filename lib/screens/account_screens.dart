@@ -25,15 +25,6 @@ String _friendlyError(Object error) {
     if (error.status == 423 && error.remainingSeconds > 0) {
       return 'Too many failed attempts. Try again in ${error.remainingSeconds} seconds.';
     }
-    if (error.status == 401 && error.attemptsLeft > 0) {
-      final attemptWord = error.attemptsLeft == 1 ? 'attempt' : 'attempts';
-      // Locks are timed only (30 s, 1 min, then 5 min); none needs an admin.
-      final seconds = error.nextLockSeconds;
-      final lock = seconds % 60 == 0
-          ? '${seconds ~/ 60}-minute'
-          : '$seconds-second';
-      return 'Invalid email or password. ${error.attemptsLeft} $attemptWord left before a $lock lock.';
-    }
     for (final key in const ['error', 'message', 'detail', 'msg']) {
       final serverMessage = error.body[key];
       if (serverMessage is String && serverMessage.trim().isNotEmpty) {

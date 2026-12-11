@@ -108,15 +108,8 @@ Deno.serve(async (request: Request) => {
           remainingSeconds: failure.remainingSeconds,
         });
       }
-      if (typeof failure?.attemptsLeft === 'number') {
-        return jsonResponse(401, {
-          error: 'Invalid email or password',
-          attemptsLeft: failure.attemptsLeft,
-          nextLockSeconds: failure.nextLockSeconds,
-          stage: failure.stage,
-        });
-      }
     }
+    // Same reply whether or not the email has an account: no attempts-left hint.
     return jsonResponse(401, { error: 'Invalid email or password' });
   }
 

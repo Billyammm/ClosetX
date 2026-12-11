@@ -26,24 +26,6 @@ class LoginFailure implements Exception {
         ? value.toInt()
         : 0;
   }
-
-  int get attemptsLeft {
-    final value = body['attemptsLeft'];
-    return value is int
-        ? value
-        : value is num
-        ? value.toInt()
-        : 0;
-  }
-
-  int get nextLockSeconds {
-    final value = body['nextLockSeconds'];
-    return value is int
-        ? value
-        : value is num
-        ? value.toInt()
-        : 30;
-  }
 }
 
 class SessionStore extends ChangeNotifier {
