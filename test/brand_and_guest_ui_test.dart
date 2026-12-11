@@ -21,7 +21,50 @@ class _BrandRepository extends ClosetXRepository {
       const [];
 }
 
+/// Fails the first brand load, then succeeds.
+class _FlakyBrandRepository extends _BrandRepository {
+  var calls = 0;
+
+  @override
+  Future<Brand> loadBrandProfile(String brandId, {String? userId}) async {
+    if (calls++ == 0) throw StateError('offline');
+    return super.loadBrandProfile(brandId, userId: userId);
+  }
+}
+
 void main() {
+  testWidgets('a failed brand load shows an error, and Retry loads it', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final session = SessionStore();
+    final store = ClosetStore(garments: const []);
+    addTearDown(session.dispose);
+    addTearDown(store.dispose);
+    final repository = _FlakyBrandRepository();
+
+    await tester.pumpWidget(
+      SessionScope(
+        store: session,
+        child: ClosetStoreScope(
+          store: store,
+          child: MaterialApp(
+            home: BrandProfileScreen(brandId: 'b', repository: repository),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load this brand'), findsOneWidget);
+    expect(find.textContaining('offline'), findsNothing);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load this brand'), findsNothing);
+    expect(find.text('Loom'), findsWidgets);
+    expect(repository.calls, 2);
+  });
+
   testWidgets('a guest sees their name and can change it', (tester) async {
     SharedPreferences.setMockInitialValues({
       'closetx.guest_name': 'guest123456',

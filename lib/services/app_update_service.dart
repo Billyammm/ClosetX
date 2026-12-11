@@ -69,8 +69,8 @@ class AppUpdateService {
       final release = jsonDecode(response.body);
       if (release is! Map<String, dynamic>) return null;
       final tag = release['tag_name'];
-      final version = tag is String ? _versionFromTag(tag) : null;
-      if (version == null || !_isNewer(version, package.version)) return null;
+      final version = tag is String ? versionFromTag(tag) : null;
+      if (version == null || !isNewer(version, package.version)) return null;
 
       final assets = release['assets'];
       final apkUrl = assets is List
@@ -139,12 +139,14 @@ class AppUpdateService {
     await preferences.setString(_lastNotifiedTagKey, release.tag);
   }
 
-  static String? _versionFromTag(String tag) {
+  @visibleForTesting
+  static String? versionFromTag(String tag) {
     final match = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)$').firstMatch(tag);
     return match == null ? null : '${match[1]}.${match[2]}.${match[3]}';
   }
 
-  static bool _isNewer(String latest, String current) {
+  @visibleForTesting
+  static bool isNewer(String latest, String current) {
     final latestParts = latest.split('.').map(int.parse).toList();
     final currentParts = current
         .split('.')
