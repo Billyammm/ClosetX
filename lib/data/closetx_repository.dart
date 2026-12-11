@@ -821,30 +821,41 @@ class ClosetXRepository {
       );
       return id as String;
     }
-    final existing = await retryTransient(() {
-      final query = _client
-          .from('conversations')
-          .select('id')
-          .eq('shopper_id', shopperId)
-          .eq('designer_id', designerId);
-      // Null design ids are not unique in Postgres, so take the first.
-      return (designId == null
-              ? query.isFilter('design_id', null)
-              : query.eq('design_id', designId))
-          .limit(1);
-    });
-    if (existing.isNotEmpty) return existing.first['id'] as String;
+    Future<String?> findExisting() async {
+      final rows = await retryTransient(() {
+        final query = _client
+            .from('conversations')
+            .select('id')
+            .eq('shopper_id', shopperId)
+            .eq('designer_id', designerId);
+        return (designId == null
+                ? query.isFilter('design_id', null)
+                : query.eq('design_id', designId))
+            .limit(1);
+      });
+      return rows.isEmpty ? null : rows.first['id'] as String;
+    }
 
-    final row = await _client
-        .from('conversations')
-        .insert({
-          'shopper_id': shopperId,
-          'designer_id': designerId,
-          'design_id': designId,
-        })
-        .select('id')
-        .single();
-    return row['id'] as String;
+    final existing = await findExisting();
+    if (existing != null) return existing;
+    try {
+      final row = await _client
+          .from('conversations')
+          .insert({
+            'shopper_id': shopperId,
+            'designer_id': designerId,
+            'design_id': designId,
+          })
+          .select('id')
+          .single();
+      return row['id'] as String;
+    } on PostgrestException catch (error) {
+      // Another request (e.g. a double tap) created it first.
+      if (error.code != '23505') rethrow;
+      final id = await findExisting();
+      if (id == null) rethrow;
+      return id;
+    }
   }
 
   /// Adds each row's brand name and logo (`designer_name`,
@@ -999,6 +1010,12 @@ class ClosetXRepository {
       // Yielding on every pass is also where a cancelled stream stops.
       yield last as T;
       await Future<void>.delayed(every);
+      // No requests while the app or browser tab is in the background.
+      while ((WidgetsBinding.instance.lifecycleState ??
+              AppLifecycleState.resumed) !=
+          AppLifecycleState.resumed) {
+        await Future<void>.delayed(every);
+      }
     }
   }
 

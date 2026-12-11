@@ -36,9 +36,11 @@ Open work, plus the latest finished work that is not yet committed or verified.
     - L4: `_ConversationListState._deleted` now stores each thread's `lastMessageAt` at delete time and shows the thread again once a newer message changes it (same pattern as `_unread`).
     - L6: the shell keeps the selected tab by label when the tab set changes (shopper → designer once the profile loads). If the tab is gone (Saved, Browse) it goes to Discover. `ShowTabNotification` now takes a tab label instead of an index (`'Saved'`, `'My Designs'`, `'Browse'`), so senders no longer depend on tab order.
     - No automated test for the role switch: the widget tests can't load a designer profile without Supabase. To test live, sign in as a designer, tap Saved or Browse before the profile finishes loading, and check you land on Discover, not My Designs or Community.
-  - L5: duplicate brand-only threads can be created by two requests at once (unique rule ignores null `design_id`).
+  - L5 + L8 fixed (2026-12-11, **not committed or released**; `flutter analyze` clean, 65 tests pass):
+    - L5: migration `20261229000000_one_brand_thread_per_shopper.sql` (**owner must run it in the SQL editor**) merges any existing duplicate brand-only threads into the one with the newest message (moves their messages), then adds unique index `conversations_one_brand_thread` on `(shopper_id, designer_id) where design_id is null`. `createOrGetConversation` now treats a unique conflict (23505) as "already exists" and returns that thread. This also covers design threads. Safe to ship the app before the migration.
+    - L8: `_poll` (guest inbox, chat, badge) makes no requests while the app is not in the foreground (Android in background, browser tab hidden), and resumes within one interval.
+    - No automated test for either (needs a live database / lifecycle simulation). To test live: as a guest, open Messages, hide the tab, and watch the Network panel go quiet.
   - L7: Android package is still `com.example.closetx` (Play Store rejects it); release builds fall back to debug signing if `key.properties` is missing.
-  - L8: guests poll every 3 s (chat, inbox) and 15 s (badge), even in background tabs.
   - L9: a Google shopper can call `set_initial_google_role('designer')` any time (only creates a pending application).
   - L10: no tests for `brand_profile_screen`, `app_update_service`, `sizing_service`, database rules, or Google/pushed sign-in paths.
 
