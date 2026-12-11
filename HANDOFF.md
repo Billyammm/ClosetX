@@ -4,7 +4,7 @@ Open work, plus the latest finished work that is not yet committed or verified.
 
 ## Start here next session (written 2026-12-11, end of the audit-fix session)
 
-- **Last release:** v1.1.9 (2026-12-11): audit fixes L1, L2, L4, L5, L6, L8 and the L10 tests (commits `bc1d3fd`, `edd3422`, `5e949db`, `2809b3d`) plus the bump to `1.1.9+19`, tagged `v1.1.9`. Both new migrations (`20261228000000`, `20261229000000`) were applied by the owner. Previous: v1.1.8 (`faed44b`, same sign-in error for every wrong password).
+- **Last release:** v1.1.9 (2026-12-11): audit fixes L1, L2, L4, L5, L6, L8 and the L10 tests (commits `bc1d3fd`, `edd3422`, `5e949db`, `2809b3d`) plus the bump to `1.1.9+19`, tagged `v1.1.9`; CI built it and `ClosetX-v1.1.9.apk` is on GitHub Releases. The 1,000-row fix (`2de1abc`) came after it and is web/dashboard only until the next APK. Both new migrations (`20261228000000`, `20261229000000`) were applied by the owner. Previous: v1.1.8 (`faed44b`, same sign-in error for every wrong password).
 - **Everything is committed and pushed.** Labels below that say "not committed" or "not deployed" are out of date: the owner applied every migration in this file and deployed every Edge Function. These stay uncommitted on purpose: `.claude/skills/`, `docs/`, `graphify-out/cache/`, `supabase/.temp/cli-latest`.
 - **Last checks:** `flutter analyze` clean, 75 tests passed (2026-12-11).
 - **Notifications and inbox work, shipped in v1.1.7** (commit `b388eed`; details in the sections below):
