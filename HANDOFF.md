@@ -5,7 +5,7 @@ Open work, plus the latest finished work that is not yet committed or verified.
 ## Start here next session (written 2026-12-11, end of the audit-fix session)
 
 - **Last release:** v1.1.9 (2026-12-11): audit fixes L1, L2, L4, L5, L6, L8 and the L10 tests (commits `bc1d3fd`, `edd3422`, `5e949db`, `2809b3d`) plus the bump to `1.1.9+19`, tagged `v1.1.9`; CI built it and `ClosetX-v1.1.9.apk` is on GitHub Releases. The 1,000-row fix (`2de1abc`) came after it and is web/dashboard only until the next APK. Both new migrations (`20261228000000`, `20261229000000`) were applied by the owner. Previous: v1.1.8 (`faed44b`, same sign-in error for every wrong password).
-- **Everything is committed and pushed.** Labels below that say "not committed" or "not deployed" are out of date: the owner applied every migration in this file and deployed every Edge Function. These stay uncommitted on purpose: `.claude/skills/`, `docs/`, `graphify-out/cache/`, `supabase/.temp/cli-latest`.
+- **Everything is committed and pushed.** Labels below that say "not committed" or "not deployed" are out of date: the owner applied every migration in this file and deployed every Edge Function. These stay uncommitted on purpose: `docs/`, `graphify-out/cache/`, `supabase/.temp/cli-latest`.
 - **Last checks:** `flutter analyze` clean, 75 tests passed (2026-12-11).
 - **Notifications and inbox work, shipped in v1.1.7** (commit `b388eed`; details in the sections below):
   - Notification sheet has sections: System + Saves & activity (designers), System + New releases (shoppers).
@@ -192,6 +192,7 @@ Confirmed fine:
 
 ## Tooling (2026-12-10)
 
+- **2026-12-12: removed all 10 skills from `.claude/skills/`**, including the three added below. They matched the copies in the `claude-skills` repo (`archive/legacy-pack/`) apart from line endings, and overlapped with the global `master-toolkit` skill. To restore one, copy it back from there.
 - Added Anthropic's official `pdf` and `doc-coauthoring` skills (from `github.com/anthropics/skills`) to `.claude/skills/`. They are not committed yet, like the rest of `.claude/skills/`.
 - Added a custom `capstone-docs` skill (`.claude/skills/capstone-docs/SKILL.md`) for auditing the old capstone PDF against the code. Its reports and chapters go in `docs/updated/`.
 - Audited the capstone manuscript (Team Moody - CAP102 4-2 (8).pdf, 118 pages) against the code. Result: `docs/updated/gap-report.md`. Chapter rewrites have not started.
@@ -267,7 +268,7 @@ All eight must be live before pushing to `main`, which auto-deploys web. Each wa
 
 - **Web app for testing:** `flutter run -d chrome --web-port 5173 --dart-define-from-file=supabase.env.json`. Stopping the background task leaves the dart process holding port 5173. Find it with `Get-NetTCPConnection -LocalPort 5173`, check its command line is that `flutter run`, then `Stop-Process`. Sign in on web with email and password; Google sign-in returns to the production site.
 - **Phone:** rebuild with `.\scripts\install-latest-app.cmd`. It may sign you out and give a new guest name.
-- **Commit:** leave out `.claude/skills/` and `graphify-out/cache/`. Never commit `supabase.env.json` or the Android key files.
+- **Commit:** leave out `graphify-out/cache/`. Never commit `supabase.env.json` or the Android key files.
 - **Graph:** the graphify graph is stale relative to this session's changes.
 
 ## Earlier work (pushed to `main`, unverified)
