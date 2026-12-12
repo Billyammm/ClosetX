@@ -1,1 +1,0 @@
-{"nodes": [{"id": "$graphify-root$_supabase_migrations_20261019160000_repair_design_review_update_access_sql", "label": "20261019160000_repair_design_review_update_access.sql", "file_type": "code", "source_file": "supabase/migrations/20261019160000_repair_design_review_update_access.sql", "source_location": null}], "edges": []}

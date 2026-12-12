@@ -301,6 +301,15 @@ login URL you intend to use to Supabase's Authentication → URL Configuration
 → Redirect URLs, and set the production dashboard URL as the Site URL. The
 login page accepts recovery links and lets administrators set a new password.
 
+The dashboard's Tailwind styles are compiled into `css/tailwind.css`. After
+adding or changing Tailwind classes in its HTML or JavaScript, rebuild and
+commit that file:
+
+```powershell
+cd admin-dashboard
+npx tailwindcss@3.4.17 -c tailwind.config.cjs -o css/tailwind.css --minify
+```
+
 #### Admin dashboard versioning
 
 The dashboard version is stored in `admin-dashboard/VERSION` using
