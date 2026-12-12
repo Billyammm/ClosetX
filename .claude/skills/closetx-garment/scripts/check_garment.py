@@ -1,0 +1,197 @@
+"""Fit check and renders for a try-on garment. Usage: see ../SKILL.md (args: garment.glb output_dir)."""
+import math
+import os
+import re
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+
+GARMENT, OUT = (os.path.abspath(a) for a in sys.argv[sys.argv.index("--") + 1:])
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), *[".."] * 4))
+TRYON = os.path.join(ROOT, "web", "tryon")
+KEYS = ("ChestWide", "WaistWide", "SleeveWide", "Longer")
+MAX_BYTES = 2_000_000
+LOWER_TORSO = 1.28  # rest height (m) below the armpits
+POSES = {"rest": None, "out": (1, 0, 0), "raised": (.6, 0, .8), "overhead": (.2, 0, .98),
+         "forward": (.3, -.95, 0), "down": (.15, 0, -.99)}
+
+
+def read_sizes():
+    """Shape-key values per size, as the try-on page computes them."""
+    page = open(os.path.join(TRYON, "index.html"), encoding="utf-8").read()
+    values = r":\s*\{ ?" + ", ".join(rf"{k}: (-?[\d.]+)" for k in KEYS) + r" ?\}"
+    base = [float(x) for x in re.search(r"\bfit" + values, page).groups()]
+    sizes = {}
+    for size in ("S", "M", "L", "XL"):
+        offset = re.search(rf"\b{size}" + values, page).groups()
+        sizes[size] = [max(0, min(1, b + float(o))) for b, o in zip(base, offset)]
+    return sizes
+
+
+SIZES = read_sizes()
+
+
+class Garment:
+    def __init__(self, path):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.gltf(filepath=path)
+        skinned = [o for o in bpy.data.objects if o.type == "MESH" and o.find_armature()]
+        self.body = next((o for o in skinned if o.name == "Body_Occluder"), None)
+        self.cloth = next((o for o in skinned if o is not self.body), None)
+        self.rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+        self.bones = {b.name: self.rig.matrix_world @ b.head_local for b in self.rig.data.bones}
+        for o in bpy.data.objects:
+            o.hide_render = o not in (self.body, self.cloth)
+
+    def keys(self, o):
+        return set(o.data.shape_keys.key_blocks.keys()) if o.data.shape_keys else set()
+
+    def arm_weight(self, o):
+        arms = {g.index for g in o.vertex_groups if g.name.split(".")[0] in ("UpperArm", "Forearm", "Hand")}
+        return [sum(g.weight for g in v.groups if g.group in arms) for v in o.data.vertices]
+
+    def set_size(self, size):
+        for o in (self.body, self.cloth):
+            for k, value in zip(KEYS, SIZES[size]):
+                if k in self.keys(o):
+                    o.data.shape_keys.key_blocks[k].value = value
+
+    def set_pose(self, name):
+        aim = POSES[name]
+        for side, sign in (("L", 1), ("R", -1)):
+            bone = self.rig.pose.bones[f"UpperArm.{side}"]
+            bone.matrix_basis = Matrix()
+            bpy.context.view_layer.update()
+            if aim:
+                turn = Vector((.188 * sign, 0, -.207)).rotation_difference(Vector((aim[0] * sign, *aim[1:])))
+                head = Matrix.Translation(bone.matrix.translation)
+                bone.matrix = head @ turn.to_matrix().to_4x4() @ head.inverted() @ bone.matrix
+        bpy.context.view_layer.update()
+
+    def posed(self, o):
+        e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        m = e.to_mesh()
+        points = [e.matrix_world @ v.co for v in m.vertices]
+        faces = [tuple(p.vertices) for p in m.polygons]
+        e.to_mesh_clear()
+        return points, faces
+
+    def measure(self):
+        """{(pose, size): (cloth points inside the body, smallest lower-torso gap in mm)}"""
+        body_arm, cloth_arm = self.arm_weight(self.body), self.arm_weight(self.cloth)
+        rest = [self.cloth.matrix_world @ v.co for v in self.cloth.data.vertices]
+        torso = [i for i, p in enumerate(rest) if p.z < LOWER_TORSO and cloth_arm[i] < .05]
+        assert torso, "no lower-torso cloth found; is the garment at the shirt's position?"
+
+        def distance(tree, p):
+            q, normal, _, d = tree.find_nearest(p)
+            return d if (p - q).dot(normal) >= 0 else -d
+
+        result = {}
+        for pose in POSES:
+            self.set_pose(pose)
+            for size in SIZES:
+                self.set_size(size)
+                points, faces = self.posed(self.body)
+                cloth, _ = self.posed(self.cloth)
+                whole = BVHTree.FromPolygons(points, faces)
+                # Arms resting on the sides are normal, so the torso rule ignores them.
+                trunk = BVHTree.FromPolygons(points, [f for f in faces if all(body_arm[i] < .5 for i in f)])
+                result[pose, size] = (sum(distance(whole, p) < -.0005 for p in cloth),
+                                      min(distance(trunk, cloth[i]) for i in torso) * 1000)
+        return result
+
+    def render(self):
+        sc = bpy.context.scene
+        px = sc.render.resolution_x = sc.render.resolution_y = 560
+        # EEVEE shows the wrinkle textures, where strips and seams appear.
+        sc.render.engine = "BLENDER_EEVEE"
+        sc.view_settings.view_transform = "Standard"
+        for o, colour in ((self.body, (.42, .2, .12, 1)), (self.cloth, (.75, .78, .82, 1))):
+            for node in o.data.materials[0].node_tree.nodes:
+                if node.type == "BSDF_PRINCIPLED":
+                    node.inputs["Base Color"].default_value = colour
+        sc.world = bpy.data.worlds.new("w")
+        sc.world.use_nodes = True
+        for node in sc.world.node_tree.nodes:
+            if node.type == "BACKGROUND":
+                node.inputs[0].default_value = (.35, .37, .4, 1)
+        for energy, angle in ((2.2, (50, 0, 35)), (1.2, (60, 0, -140))):
+            light = bpy.data.lights.new("l", "SUN")
+            light.energy = energy
+            o = bpy.data.objects.new("l", light)
+            o.rotation_euler = [math.radians(a) for a in angle]
+            sc.collection.objects.link(o)
+        cam = bpy.data.cameras.new("c")
+        cam.type, cam.ortho_scale = "ORTHO", 1.35
+        camera = sc.camera = bpy.data.objects.new("c", cam)
+        sc.collection.objects.link(camera)
+        shot = os.path.join(OUT, "_shot.png")
+        for name, pose in (("sizes", "rest"), ("raised", "raised"), ("down", "down")):
+            self.set_pose(pose)
+            rows = []
+            for size in ("XL", "S"):  # image rows start at the bottom
+                self.set_size(size)
+                row = []
+                for view in ((0, -1, .05), (.75, -.75, .15), (1, 0, .02), (0, 1, .05)):
+                    d = Vector(view).normalized()
+                    camera.location = Vector((0, 0, 1.27)) + d * 4
+                    camera.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+                    sc.render.filepath = shot
+                    bpy.ops.render.render(write_still=True)
+                    image = bpy.data.images.load(shot, check_existing=False)
+                    row.append(np.array(image.pixels[:]).reshape(px, px, 4))
+                    bpy.data.images.remove(image)
+                rows.append(np.concatenate(row, 1))
+            sheet = np.concatenate(rows, 0)
+            image = bpy.data.images.new(name, sheet.shape[1], sheet.shape[0])
+            image.pixels = sheet.ravel().tolist()
+            image.filepath_raw, image.file_format = os.path.join(OUT, name + ".png"), "PNG"
+            image.save()
+        os.remove(shot)
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    errors = []
+    shirt = Garment(os.path.join(TRYON, "shirt.glb"))
+    shirt_bones, baseline = shirt.bones, shirt.measure()
+
+    g = Garment(GARMENT)
+    size = os.path.getsize(GARMENT)
+    if size > MAX_BYTES:
+        errors.append(f"file is {size / 1e6:.1f} MB (limit {MAX_BYTES / 1e6:.0f} MB)")
+    if set(g.bones) != set(shirt_bones):
+        errors.append(f"bones differ from shirt.glb: {sorted(set(g.bones) ^ set(shirt_bones))}")
+    elif any((g.bones[b] - shirt_bones[b]).length > .001 for b in shirt_bones):
+        errors.append("bones are not at the shirt.glb positions")
+    if not g.body or not g.cloth:
+        errors.append("needs a skinned garment mesh and a skinned Body_Occluder")
+    else:
+        if not g.cloth.name.startswith("Shirt"):
+            errors.append(f"garment mesh name must start with 'Shirt', found {g.cloth.name!r}")
+        for o, needed in ((g.cloth, KEYS), (g.body, KEYS[:3])):
+            missing = set(needed) - g.keys(o)
+            if missing:
+                errors.append(f"{o.name} is missing shape keys {sorted(missing)}")
+    if not errors:
+        for (pose, s), (inside, gap) in g.measure().items():
+            limit = baseline[pose, s][0]
+            print(f"CHECK {pose:9}{s:3} inside {inside:4} (shirt {limit:4})  lower-torso gap {gap:6.1f} mm")
+            if gap < 0:
+                errors.append(f"{pose} {s}: lower torso is {-gap:.1f} mm inside the body")
+            if pose != "down" and inside > limit:
+                errors.append(f"{pose} {s}: {inside} points inside the body, shirt has {limit}")
+        g.render()
+        print("CHECK renders in", OUT)
+    for e in errors:
+        print("CHECK FAIL:", e)
+    print("CHECK", "FAIL" if errors else "PASS", f"{size / 1e6:.2f} MB")
+    sys.stdout.flush()
+    sys.exit(1 if errors else 0)
+
+
+main()

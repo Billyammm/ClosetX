@@ -71,6 +71,7 @@ GoogleService-Info.plist
 
 # Local model backups
 *.backup.glb
+model-backups/
 
 # Local tool state
 .vercel/
