@@ -13,6 +13,7 @@ JOIN = 1.185        # torso loop the hem joins
 BELOW_JOIN = 1.16   # loop just under JOIN; its texture goes on the row above the hem
 TAPER_TOP = 1.30
 TAPER, LONGER, SLEEVE = 0.05, 0.06, 0.042
+SHOULDER_LIFT, SHOULDER_RADIUS = 0.005, 0.05  # keeps XL skin covered with arms raised
 
 
 def smooth(a, b, x):
@@ -107,7 +108,7 @@ for v in hem:
     else:
         v.co = Vector((v.co.x * rx, v.co.y * ry, v.co.z + JOIN - HEM_TOP))
 
-# Taper the torso, rescale Longer to the new length, shorten the sleeves.
+# Taper the torso, rescale Longer to the new length, shorten the sleeves, lift the shoulder tops.
 bottom = min(v.co.z for v in bm.verts)
 for v in bm.verts:
     low = smooth(0, 1, (TAPER_TOP - v.co.z) / (TAPER_TOP - bottom))
@@ -120,6 +121,8 @@ for v in bm.verts:
     along = Vector((.188 * side, 0, -.207)).normalized()
     t = (v.co - Vector((.21 * side, 0, 1.43))).dot(along)
     v.co -= along * SLEEVE * smooth(.05, .20, t) * smooth(.25, .85, arm)
+    near_top = 1 - (v.co - Vector((.238 * side, 0, 1.443))).length / SHOULDER_RADIUS
+    v.co += Vector((.5 * side, 0, .866)) * SHOULDER_LIFT * smooth(0, 1, near_top)
 
 for v in bm.verts:
     v[shapes["Basis"]] = v.co

@@ -58,4 +58,4 @@ A new file name also needs entries in `validModels` and `GARMENTS` (`index.html`
 
 Zero overlap is not the target. The shirt itself overlaps at the back collar, and arms press into its sides when they hang straight down.
 
-Known flaws that come from `shirt.glb`: speckles near the back sleeve cuffs, and a speck of skin at the shoulder on XL with arms raised.
+Known flaws that come from `shirt.glb`: speckles near the back sleeve cuffs, and skin at the shoulder tops on XL with arms raised and on all sizes with arms straight overhead. `build_crop_top.py` fixes the arms-raised one (`SHOULDER_LIFT`); the overhead one remains.
