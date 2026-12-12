@@ -49,3 +49,33 @@ app.*.map.json
 
 # Gradle reports
 /android/build/
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*service-account*.json
+*service_account*.json
+google-services.json
+GoogleService-Info.plist
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
+
+# Local tool state
+.vercel/
+.claude/settings.local.json
+supabase/.temp/
+graphify-out/cache/
+graphify-out/.graphify_python
+graphify-out/.graphify_root
+
+# Internal session notes (this repo is public)
+/HANDOFF.md
