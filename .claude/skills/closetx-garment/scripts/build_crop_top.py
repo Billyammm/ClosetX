@@ -1,4 +1,4 @@
-"""Build crop_top.glb from shirt.glb. Usage: see ../SKILL.md (args: source.glb output.glb)."""
+"""Build the short shirt that build_crop_top_women.py starts from. Usage: see ../SKILL.md (args: shirt.glb output.glb)."""
 import os
 import sys
 

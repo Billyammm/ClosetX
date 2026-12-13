@@ -12,14 +12,15 @@ vm.runInContext(source, page);
 const modelFor = (garment_template, gender_target) =>
   new URL(page.design3dPreviewUrl({ garment_template, gender_target })).searchParams.get('model');
 
-test("only women's crop tops open the women's cut", () => {
-  assert.equal(modelFor('crop_top', 'women'), 'crop_top_women.glb');
-  assert.equal(modelFor('crop_top', 'men'), 'crop_top.glb');
-  assert.equal(modelFor('crop_top', 'unisex'), 'crop_top.glb');
-  assert.equal(modelFor('crop_top', undefined), 'crop_top.glb');
-  assert.equal(modelFor('tshirt', 'women'), 'shirt.glb');
+test("every crop top opens the women's cut", () => {
+  for (const gender of ['women', 'men', 'unisex', undefined]) {
+    assert.equal(modelFor('crop_top', gender), 'crop_top_women.glb');
+    assert.equal(modelFor('tshirt', gender), 'shirt.glb');
+  }
 });
 
-test('the design list loads the gender target', () => {
-  assert.match(source, /\.select\('id, designer_id[^']*\bgender_target\b/);
+test('both polos and the hoodie open their own model', () => {
+  for (const template of ['polo', 'button_down_polo', 'hoodie']) {
+    assert.equal(modelFor(template), `${template}.glb`);
+  }
 });

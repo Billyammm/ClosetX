@@ -1,5 +1,5 @@
-"""Build crop_top_women.glb: crop_top.glb shrunk onto the woman mannequin.
-Usage: see ../SKILL.md (args: crop_top.glb output.glb)."""
+"""Build crop_top_women.glb: the short shirt from build_crop_top.py, shrunk onto the woman mannequin.
+Usage: see ../SKILL.md (args: crop_top_step.glb output.glb)."""
 import os
 import sys
 

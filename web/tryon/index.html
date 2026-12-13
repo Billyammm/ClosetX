@@ -70,7 +70,10 @@ const POSE_MODEL_URL =
 
 // front/back: where the artwork canvas lands at 100% size.
 // zone: artwork is cut off outside it (half width, hem, front and back top), so
-// enlarged prints never reach the sleeves, collar or hem.
+// enlarged prints never reach the sleeves, collar or hem. frontHem: the front
+// stops higher than the back. placket: no front print on this centre strip
+// (half width x) above height y. beside: the front print always sits next to
+// the centre strip of this half width; a negative x offset picks the other side.
 const GARMENTS = {
   'shirt.glb': {
     front: { x0: -0.20, x1: 0.20, y0: 0.95, y1: 1.45 },
@@ -78,13 +81,27 @@ const GARMENTS = {
     zone: { x: 0.17, hem: 0.94, frontTop: 1.445, backTop: 1.485 },
     viewY: 1.21,
   },
-  'crop_top.glb': {
-    front: { x0: -0.14, x1: 0.14, y0: 1.17, y1: 1.45 },
-    back:  { x0: -0.14, x1: 0.14, y0: 1.17, y1: 1.45 },
-    zone: { x: 0.16, hem: 1.18, frontTop: 1.445, backTop: 1.45 },
-    viewY: 1.31,
+  'polo.glb': {
+    front: { x0: -0.17, x1: 0.17, y0: 0.955, y1: 1.295 },
+    back:  { x0: -0.17, x1: 0.17, y0: 1.10, y1: 1.44 },
+    zone: { x: 0.17, hem: 0.94, frontTop: 1.395, backTop: 1.475, placket: { x: 0.019, y: 1.30 } },
+    viewY: 1.22,
   },
-  // Women's cut: its Body_Occluder is a full mannequin, shown in the 3D preview.
+  'button_down_polo.glb': {
+    front: { x0: -0.065, x1: 0.065, y0: 1.255, y1: 1.385, beside: 0.022 },
+    back:  { x0: -0.17, x1: 0.17, y0: 1.10, y1: 1.44 },
+    zone: { x: 0.17, hem: 0.94, frontTop: 1.39, backTop: 1.475 },
+    viewY: 1.22,
+  },
+  // The front print stops above the pocket; the back runs on to the waistband.
+  'hoodie.glb': {
+    front: { x0: -0.11, x1: 0.11, y0: 1.13, y1: 1.35 },
+    back:  { x0: -0.15, x1: 0.15, y0: 1.03, y1: 1.33 },
+    zone: { x: 0.17, hem: 0.967, frontHem: 1.125, frontTop: 1.351, backTop: 1.335 },
+    viewY: 1.2,
+    zoomOut: 1.28,
+  },
+  // Women only: its Body_Occluder is a full mannequin, shown in the 3D preview.
   'crop_top_women.glb': {
     front: { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
     back:  { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
@@ -100,7 +117,7 @@ const DEFAULT_UNMATCHED_COLOR = '#F2F2F2'; // Legacy database default for an unm
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') === 'camera' ? 'camera' : '3d';
 const validModels = new Set([
-  'shirt.glb', 'crop_top.glb', 'crop_top_women.glb', 'blouse.glb', 'dress.glb', 'skirt.glb', 'hoodie.glb',
+  'shirt.glb', 'polo.glb', 'button_down_polo.glb', 'crop_top_women.glb', 'blouse.glb', 'dress.glb', 'skirt.glb', 'hoodie.glb',
 ]);
 const modelFromValue = (value) => validModels.has(value) ? value : 'shirt.glb';
 const validSizes = new Set(['S', 'M', 'L', 'XL']);
@@ -213,6 +230,7 @@ const printUniforms = {
   uBackRect: { value: new THREE.Vector4(0, 0, 1, 1) },
   uFrontZone: { value: new THREE.Vector4(0, 0, 1, 1) },
   uBackZone: { value: new THREE.Vector4(0, 0, 1, 1) },
+  uFrontPlacket: { value: new THREE.Vector2(0, 9) },
   // Camera mode: MediaPipe person mask, so the shirt only covers the body.
   uUseMask: { value: 0 },
   uMask: { value: emptyTexture },
@@ -231,8 +249,8 @@ const shirtMaterial = new THREE.MeshStandardMaterial({
 shirtMaterial.onBeforeCompile = (shader) => {
   Object.assign(shader.uniforms, printUniforms);
   shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRestPos;\nuniform float uPrintOnSize;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRestPos = position;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRestPos;\nvarying float vRestOut;\nuniform float uPrintOnSize;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRestPos = position;\nvRestOut = normal.z;')
       // Women's cut widens a lot between sizes: place the print on the sized cloth
       // (the boxes are measured at size M) so artwork isn't stretched with it.
       .replace('#include <morphtarget_vertex>',
@@ -240,6 +258,7 @@ shirtMaterial.onBeforeCompile = (shader) => {
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
 varying vec3 vRestPos;
+varying float vRestOut;
 uniform sampler2D uFront;
 uniform sampler2D uBack;
 uniform float uHasFront;
@@ -249,6 +268,7 @@ uniform vec4 uFrontRect;
 uniform vec4 uBackRect;
 uniform vec4 uFrontZone;
 uniform vec4 uBackZone;
+uniform vec2 uFrontPlacket;
 uniform float uUseMask;
 uniform sampler2D uMask;
 uniform vec4 uMaskRect;
@@ -273,7 +293,12 @@ if (uUseMask > 0.5) {
 if (gl_FrontFacing) {
   vec4 printColor = vec4(0.0);
   if (uPatternMode < 0.5) {
-    if (uHasFront > 0.5 && vRestPos.z > -0.02) {
+    // The lining faces the other way; a back print must not show inside the collar.
+    bool lining = vRestOut * (vRestPos.z < 0.0 ? -1.0 : 1.0) < -0.2;
+    bool placket = abs(vRestPos.x) < uFrontPlacket.x && vRestPos.y > uFrontPlacket.y;
+    if (lining || (placket && vRestPos.z > 0.0)) {
+      // Plain cloth.
+    } else if (uHasFront > 0.5 && vRestPos.z > -0.02) {
       printColor = closetxPrint(uFront, uFrontRect, uFrontZone, (vRestPos.x - uFrontRect.x) / (uFrontRect.z - uFrontRect.x));
     } else if (uHasBack > 0.5 && vRestPos.z < 0.02) {
       printColor = closetxPrint(uBack, uBackRect, uBackZone, (uBackRect.z - vRestPos.x) / (uBackRect.z - uBackRect.x));
@@ -297,10 +322,11 @@ function fitRect(box, adjustment = {}) {
   const scale = Number.isFinite(adjustment.scale) ? adjustment.scale : 1;
   const offsetX = Number.isFinite(adjustment.offsetX) ? adjustment.offsetX : 0;
   const offsetY = Number.isFinite(adjustment.offsetY) ? adjustment.offsetY : 0;
-  const centerX = (box.x0 + box.x1) / 2 + offsetX * bw;
+  let centerX = (box.x0 + box.x1) / 2 + offsetX * bw;
   const centerY = (box.y0 + box.y1) / 2 + offsetY * bh;
   const halfWidth = bw * scale / 2;
   const halfHeight = bh * scale / 2;
+  if (box.beside) centerX = (offsetX < 0 ? -1 : 1) * Math.max(Math.abs(centerX), box.beside + halfWidth);
   return new THREE.Vector4(
     centerX - halfWidth,
     centerY - halfHeight,
@@ -603,9 +629,10 @@ function loadGarmentModel(fileName) {
   mannequin = mode === '3d' && activeGarment.mannequin ? occluder : null;
   mannequinButton.hidden = !mannequin;
   printUniforms.uPrintOnSize.value = activeGarment.mannequin ? 1 : 0;
-  const { x, hem, frontTop, backTop } = activeGarment.zone;
-  printUniforms.uFrontZone.value.set(-x, hem, x, frontTop);
+  const { x, hem, frontHem = hem, frontTop, backTop, placket = { x: 0, y: 9 } } = activeGarment.zone;
+  printUniforms.uFrontZone.value.set(-x, frontHem, x, frontTop);
   printUniforms.uBackZone.value.set(-x, hem, x, backTop);
+  printUniforms.uFrontPlacket.value.set(placket.x, placket.y);
   for (const mesh of meshes) {
     mesh.frustumCulled = false;
     if (mesh === shirt) {

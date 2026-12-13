@@ -10,11 +10,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/shirt_mockup.dart';
 
 void main() {
-  test('availableGarmentModels includes T-Shirt and Crop Top', () {
-    expect(
-      availableGarmentModels.map((model) => model.template),
-      containsAll(<String>['tshirt', 'crop_top']),
-    );
+  test('availableGarmentModels lists every garment', () {
+    expect(availableGarmentModels.map((model) => model.template), <String>[
+      'tshirt',
+      'polo',
+      'button_down_polo',
+      'hoodie',
+      'crop_top',
+    ]);
   });
 
   testWidgets('designer can switch 3D garment model from the upload menu', (
@@ -47,7 +50,7 @@ void main() {
     expect(find.text('Crop Tops'), findsOneWidget);
   });
 
-  testWidgets('upload preview follows the garment and gender target', (
+  testWidgets('crop tops are locked to women in the upload form', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 3000);
@@ -68,20 +71,104 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    expect(previewModel(), 'shirt.glb');
-
-    await tester.tap(find.byKey(const ValueKey('garment_model_menu')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Crop Top').last);
-    await tester.pumpAndSettle();
-    expect(previewModel(), 'crop_top_women.glb');
+    DropdownButtonFormField<String> gender() => tester.widget(
+      find.ancestor(
+        of: find.text('Gender target'),
+        matching: find.byType(DropdownButtonFormField<String>),
+      ),
+    );
+    Future<void> pickGarment(String name) async {
+      await tester.tap(find.byKey(const ValueKey('garment_model_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+    }
 
     await pickGender('Women', 'Men');
-    expect(previewModel(), 'crop_top.glb');
-    await pickGender('Men', 'Unisex');
-    expect(previewModel(), 'crop_top.glb');
-    await pickGender('Unisex', 'Women');
+    expect(previewModel(), 'shirt.glb');
+
+    await pickGarment('Crop Top');
     expect(previewModel(), 'crop_top_women.glb');
+    expect(find.text('Crop Top is women only.'), findsOneWidget);
+    expect(gender().initialValue, 'women');
+    expect(gender().onChanged, isNull);
+
+    // Back on a T-shirt, the designer's earlier pick is still there.
+    await pickGarment('T-Shirt');
+    expect(previewModel(), 'shirt.glb');
+    expect(gender().initialValue, 'men');
+    expect(gender().onChanged, isNotNull);
+  });
+
+  test('the database accepts what the upload form can send', () {
+    final sql = File(
+      'supabase/migrations/20261231000000_polo_styles_and_chest_logos.sql',
+    ).readAsStringSync();
+    for (final model in availableGarmentModels) {
+      expect(sql, contains("'${model.template}'"));
+    }
+    final limits = RegExp(
+      r'check \((?:front|back)_print_(\w+) between (\S+) and (\S+)\)',
+    ).allMatches(sql).toList();
+    expect(limits, hasLength(6));
+    for (final limit in limits) {
+      final low = double.parse(limit[2]!);
+      final high = double.parse(limit[3]!);
+      for (final model in availableGarmentModels) {
+        final isScale = limit[1] == 'scale';
+        final min = isScale ? model.minPrintScale : -model.maxPrintOffset;
+        final max = isScale ? maxPrintScale : model.maxPrintOffset;
+        expect(min, greaterThanOrEqualTo(low), reason: limit[0]);
+        expect(max, lessThanOrEqualTo(high), reason: limit[0]);
+      }
+    }
+  });
+
+  testWidgets('polos and hoodie allow chest logos; a T-shirt pulls them back', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: UploadDesignScreen()));
+    await tester.pumpAndSettle();
+
+    TryOnView preview() => tester.widget<TryOnView>(find.byType(TryOnView));
+    Future<void> pickGarment(String name) async {
+      await tester.tap(find.byKey(const ValueKey('garment_model_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+    }
+
+    for (final (name, model, category) in [
+      ('Polo Shirt', 'polo.glb', 'Polo Shirts'),
+      ('Button-Down Polo', 'button_down_polo.glb', 'Polo Shirts'),
+      ('Hoodie', 'hoodie.glb', 'Hoodies'),
+    ]) {
+      await pickGarment(name);
+      expect(Uri.parse(preview().src).queryParameters['model'], model);
+      expect(find.text('$name artwork'), findsOneWidget);
+      expect(find.text(category), findsOneWidget);
+    }
+
+    final sliders = tester.widgetList<Slider>(find.byType(Slider)).toList();
+    expect((sliders[0].min, sliders[0].max), (0.2, 2));
+    expect((sliders[1].min, sliders[1].max), (-1, 1));
+    sliders[0].onChanged!(0.2);
+    sliders[1].onChanged!(1);
+    sliders[2].onChanged!(-1);
+    await tester.pumpAndSettle();
+    expect(preview().frontAdjustment.scale, 0.2);
+
+    // Placement on the other side is held to the new garment's limits too.
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    await pickGarment('T-Shirt');
+    final held = preview().frontAdjustment;
+    expect((held.scale, held.offsetX, held.offsetY), (0.5, 0.5, -0.5));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a shirt mockup is flagged, cleaned, and colours the garment', (

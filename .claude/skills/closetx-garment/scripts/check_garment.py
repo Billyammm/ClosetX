@@ -20,6 +20,7 @@ SKIN_LIMIT = 20  # stray rays at the collar edge; a visible patch is 30 or more
 LOWER_TORSO = 1.28  # rest height (m) below the armpits
 POSES = {"rest": None, "out": (1, 0, 0), "raised": (.6, 0, .8), "overhead": (.2, 0, .98),
          "forward": (.3, -.95, 0), "down": (.15, 0, -.99)}
+BENT = {"elbows": ((.35, 0, -.94), (.05, -.95, .30)), "elbows up": ((1, 0, 0), (.05, -.10, 1))}  # upper arm, forearm; long sleeves only
 
 
 def read_sizes():
@@ -54,8 +55,8 @@ class Garment:
     def keys(self, o):
         return set(o.data.shape_keys.key_blocks.keys()) if o.data.shape_keys else set()
 
-    def arm_weight(self, o):
-        arms = {g.index for g in o.vertex_groups if g.name.split(".")[0] in ("UpperArm", "Forearm", "Hand")}
+    def arm_weight(self, o, parts=("UpperArm", "Forearm", "Hand")):
+        arms = {g.index for g in o.vertex_groups if g.name.split(".")[0] in parts}
         return [sum(g.weight for g in v.groups if g.group in arms) for v in o.data.vertices]
 
     def set_size(self, size):
@@ -65,13 +66,15 @@ class Garment:
                     o.data.shape_keys.key_blocks[k].value = value
 
     def set_pose(self, name):
-        aim = POSES[name]
-        for side, sign in (("L", 1), ("R", -1)):
-            bone = self.rig.pose.bones[f"UpperArm.{side}"]
+        upper, fore = BENT.get(name) or (POSES[name], None)
+        for side, sign, limb, aim in (("L", 1, "UpperArm", upper), ("R", -1, "UpperArm", upper),
+                                      ("L", 1, "Forearm", fore), ("R", -1, "Forearm", fore)):
+            bone = self.rig.pose.bones[f"{limb}.{side}"]
             bone.matrix_basis = Matrix()
             bpy.context.view_layer.update()
             if aim:
-                turn = Vector((.188 * sign, 0, -.207)).rotation_difference(Vector((aim[0] * sign, *aim[1:])))
+                start = Vector((.188 * sign, 0, -.207)) if limb == "UpperArm" else bone.tail - bone.head
+                turn = start.rotation_difference(Vector((aim[0] * sign, *aim[1:])))
                 head = Matrix.Translation(bone.matrix.translation)
                 bone.matrix = head @ turn.to_matrix().to_4x4() @ head.inverted() @ bone.matrix
         bpy.context.view_layer.update()
@@ -105,8 +108,12 @@ class Garment:
                         skin = body_tree.ray_cast(start, -view)[3]
                         if skin is None:
                             continue
-                        _, normal, _, d = cloth_tree.ray_cast(start, -view)
-                        count += d is not None and 0 < d - skin < .025 and normal.dot(view) > .1
+                        hit, normal, _, d = cloth_tree.ray_cast(start, -view)
+                        if d is None or not 0 < d - skin < .025 or normal.dot(view) <= .1:
+                            continue
+                        # The inside of a cuff faces the wrist that comes out of it; that is no fault.
+                        near, out, _, _ = body_tree.find_nearest(hit)
+                        count += (hit - near).dot(out) < 0 or normal.dot(near - hit) <= 0
         return count
 
     def measure(self):
@@ -121,7 +128,8 @@ class Garment:
             return d if (p - q).dot(normal) >= 0 else -d
 
         result = {}
-        for pose in POSES:
+        long = max(self.arm_weight(self.cloth, ("Forearm",))) > .9
+        for pose in (*POSES, *(BENT if long else ())):
             self.set_pose(pose)
             for size in SIZES:
                 self.set_size(size)
@@ -207,10 +215,11 @@ def main():
                 errors.append(f"{o.name} is missing shape keys {sorted(missing)}")
     if not errors:
         for (pose, s), (inside, gap, skin) in g.measure().items():
-            print(f"CHECK {pose:9}{s:3} inside {inside:4}  lower-torso gap {gap:6.1f} mm  skin {skin:4}")
+            print(f"CHECK {pose:10}{s:3} inside {inside:4}  lower-torso gap {gap:6.1f} mm  skin {skin:4}")
             if gap < 0:
                 errors.append(f"{pose} {s}: lower torso is {-gap:.1f} mm inside the body")
-            if pose != "down" and inside > INSIDE_LIMIT:
+            # Cloth rests on the sides with arms down, and folds into the crook of a bent elbow.
+            if pose != "down" and pose not in BENT and inside > INSIDE_LIMIT:
                 errors.append(f"{pose} {s}: {inside} points inside the body (limit {INSIDE_LIMIT})")
             if skin > SKIN_LIMIT:
                 errors.append(f"{pose} {s}: skin shows over the cloth ({skin} rays, limit {SKIN_LIMIT})")

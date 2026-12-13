@@ -1385,6 +1385,7 @@ Color _contrastColor(Color color) =>
 
 const _designCategories = [
   'T-Shirts',
+  'Polo Shirts',
   'Crop Tops',
   'Blouses',
   'Dresses',
@@ -1564,6 +1565,11 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   PrintFitAdjustment get _previewBackAdjustment =>
       _adjustedSide == 'back' ? _draftAdjustment : _backAdjustment;
 
+  bool get _womenOnly => garmentModelForTemplate(_garmentTemplate).womenOnly;
+
+  /// Women-only garments override the designer's pick without losing it.
+  String get _effectiveGender => _womenOnly ? 'women' : _genderTarget;
+
   void _selectGarmentTemplate(String template) {
     final previousModel = garmentModelForTemplate(_garmentTemplate);
     final nextModel = garmentModelForTemplate(template);
@@ -1573,6 +1579,9 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       if (_category == previousModel.defaultCategory) {
         _category = nextModel.defaultCategory;
       }
+      _frontAdjustment = _frontAdjustment.limitedTo(nextModel);
+      _backAdjustment = _backAdjustment.limitedTo(nextModel);
+      _loadAdjustmentDraft(_draftAdjustment.limitedTo(nextModel));
     });
   }
 
@@ -1903,7 +1912,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Artwork prints on the chest and back. Anything that reaches the collar, sleeves or hem is cut off. The 3D preview updates as you move the sliders.',
+                'Artwork prints on the chest and back. Anything that reaches the collar, hood, pocket, sleeves or hem is cut off. The 3D preview updates as you move the sliders.',
                 style: TextStyle(color: muted, fontSize: 12, height: 1.45),
               ),
               const SizedBox(height: 8),
@@ -1929,27 +1938,28 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
               _ArtworkFitSlider(
                 label: 'Size',
                 value: _draftScale,
-                min: 0.5,
-                max: 2,
-                divisions: 30,
+                min: selectedModel.minPrintScale,
+                max: maxPrintScale,
+                divisions: ((maxPrintScale - selectedModel.minPrintScale) * 20)
+                    .round(),
                 valueLabel: '${(_draftScale * 100).round()}%',
                 onChanged: (value) => setState(() => _draftScale = value),
               ),
               _ArtworkFitSlider(
                 label: 'Horizontal position',
                 value: _draftOffsetX,
-                min: -0.5,
-                max: 0.5,
-                divisions: 40,
+                min: -selectedModel.maxPrintOffset,
+                max: selectedModel.maxPrintOffset,
+                divisions: (selectedModel.maxPrintOffset * 80).round(),
                 valueLabel: '${(_draftOffsetX * 100).round()}%',
                 onChanged: (value) => setState(() => _draftOffsetX = value),
               ),
               _ArtworkFitSlider(
                 label: 'Vertical position',
                 value: _draftOffsetY,
-                min: -0.5,
-                max: 0.5,
-                divisions: 40,
+                min: -selectedModel.maxPrintOffset,
+                max: selectedModel.maxPrintOffset,
+                divisions: (selectedModel.maxPrintOffset * 80).round(),
                 valueLabel: '${(_draftOffsetY * 100).round()}%',
                 onChanged: (value) => setState(() => _draftOffsetY = value),
               ),
@@ -2075,10 +2085,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                     src: tryOnPageUrl(
                       mode: TryOnMode.viewer3d,
                       autoRotate: false,
-                      modelFileName: Garment.modelFileNameFor(
-                        _garmentTemplate,
-                        _genderTarget,
-                      ),
+                      modelFileName: Garment.modelFileNameFor(_garmentTemplate),
                       patternMode: _patternMode,
                       frontImageUrl:
                           _frontPreviewUrl ??
@@ -2145,15 +2152,23 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
-              initialValue: _genderTarget,
-              decoration: const InputDecoration(labelText: 'Gender target'),
+              key: ValueKey('gender-$_womenOnly'),
+              initialValue: _effectiveGender,
+              decoration: InputDecoration(
+                labelText: 'Gender target',
+                helperText: _womenOnly
+                    ? '${garmentModelForTemplate(_garmentTemplate).label} is women only.'
+                    : null,
+              ),
               items: const [
                 DropdownMenuItem(value: 'women', child: Text('Women')),
                 DropdownMenuItem(value: 'men', child: Text('Men')),
                 DropdownMenuItem(value: 'unisex', child: Text('Unisex')),
               ],
-              onChanged: (value) =>
-                  setState(() => _genderTarget = value ?? _genderTarget),
+              onChanged: _womenOnly
+                  ? null
+                  : (value) =>
+                        setState(() => _genderTarget = value ?? _genderTarget),
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
@@ -2298,7 +2313,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
           back: back,
           frontPrintAdjustment: _previewFrontAdjustment,
           backPrintAdjustment: _previewBackAdjustment,
-          genderTarget: _genderTarget,
+          genderTarget: _effectiveGender,
           garmentTemplate: _garmentTemplate,
           patternMode: _patternMode,
           fitCut: _fitCut,

@@ -176,7 +176,7 @@ void main() {
     },
   );
 
-  test('only women crop tops open the women cut, in 3D and on camera', () {
+  test('every garment opens its model, in 3D and on camera', () {
     Garment design(String template, String gender) => Garment(
       id: 'supabase:crop-top-id',
       name: 'Studio crop top',
@@ -194,9 +194,13 @@ void main() {
     for (final mode in TryOnMode.values) {
       for (final (template, gender, model) in [
         ('crop_top', 'women', 'crop_top_women.glb'),
-        ('crop_top', 'men', 'crop_top.glb'),
-        ('crop_top', 'unisex', 'crop_top.glb'),
+        // Only older app versions can still create these two.
+        ('crop_top', 'men', 'crop_top_women.glb'),
+        ('crop_top', 'unisex', 'crop_top_women.glb'),
         ('tshirt', 'women', 'shirt.glb'),
+        ('polo', 'men', 'polo.glb'),
+        ('button_down_polo', 'unisex', 'button_down_polo.glb'),
+        ('hoodie', 'women', 'hoodie.glb'),
       ]) {
         final uri = Uri.parse(tryOnPageUrlFor(design(template, gender), mode));
         expect(
@@ -211,11 +215,9 @@ void main() {
   test('every model the app can open is bundled and known to the page', () {
     final page = File('web/tryon/index.html').readAsStringSync();
     for (final option in availableGarmentModels) {
-      for (final gender in ['women', 'men', 'unisex']) {
-        final model = Garment.modelFileNameFor(option.template, gender);
-        expect(File('web/tryon/$model').existsSync(), isTrue, reason: model);
-        expect(page, contains("'$model': {"), reason: model);
-      }
+      final model = Garment.modelFileNameFor(option.template);
+      expect(File('web/tryon/$model').existsSync(), isTrue, reason: model);
+      expect(page, contains("'$model': {"), reason: model);
     }
   });
 }

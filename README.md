@@ -251,6 +251,10 @@ deploying this app version. The app and dashboard query and write these columns
 unconditionally; deploying before the migration will break catalog loading and
 design uploads.
 
+The Polo Shirt, Button-Down Polo and small chest logos need
+`supabase/migrations/20261231000000_polo_styles_and_chest_logos.sql`. Without it
+the database rejects those designs when a designer submits them.
+
 To enable persistent designer application decision notifications on an
 existing project, run
 `supabase/migrations/20261019170000_designer_application_notifications.sql`.
