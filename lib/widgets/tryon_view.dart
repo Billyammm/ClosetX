@@ -5,8 +5,13 @@ import '../models/garment.dart';
 export 'tryon_view_stub.dart'
     if (dart.library.js_interop) 'tryon_view_web.dart';
 
+/// Whether the try-on page shows the 3D viewer or the live camera.
 enum TryOnMode { viewer3d, camera }
 
+/// Returns JavaScript that sends a design change to the open try-on page.
+///
+/// Values left `null` are taken from the query string of [source], the page's
+/// current URL. The page swaps the garment only if the model changed.
 String tryOnDesignMessage({
   required Uri source,
   String? shirtColorHex,
@@ -31,7 +36,14 @@ window.postMessage(${jsonEncode({
 ''';
 }
 
-/// URL of the bundled three.js / MediaPipe page in `web/tryon/`.
+/// Returns the URL of the bundled three.js / MediaPipe page in `web/tryon/`.
+///
+/// [modelFileName] comes from [Garment.modelFileNameFor]; the page opens
+/// `shirt.glb` for a name it does not know or cannot load. [shirtColorHex] is
+/// `#RRGGBB`, and [size] is `S`, `M`, `L` or `XL`.
+///
+/// The artwork URLs must be readable without signing in, because the page sends
+/// no session. Storage bucket `design-images` is public for this reason.
 String tryOnPageUrl({
   required TryOnMode mode,
   String? frontImageUrl,
@@ -65,6 +77,7 @@ String tryOnPageUrl({
   ).toString();
 }
 
+/// Returns the try-on page URL for a saved [garment], at size M.
 String tryOnPageUrlFor(Garment garment, TryOnMode mode) => tryOnPageUrl(
   mode: mode,
   frontImageUrl: garment.frontArtworkUrl,

@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+/// Size and position of one side's artwork inside the garment's print box.
+///
+/// The defaults fill the box. The limits depend on the garment; see
+/// [limitedTo].
 class PrintFitAdjustment {
   const PrintFitAdjustment({
     this.scale = 1,
@@ -7,8 +11,13 @@ class PrintFitAdjustment {
     this.offsetY = 0,
   });
 
+  /// Print size, where `1` fills the print box.
   final double scale;
+
+  /// Horizontal shift as a fraction of the print box width.
   final double offsetX;
+
+  /// Vertical shift as a fraction of the print box height.
   final double offsetY;
 
   /// The same placement, held to what [model] allows.
@@ -19,6 +28,7 @@ class PrintFitAdjustment {
   );
 }
 
+/// A designer's measurements for one size. `null` means not given.
 class GarmentSizeSpec {
   const GarmentSizeSpec({
     this.chest,
@@ -52,6 +62,7 @@ class GarmentSizeSpec {
   };
 }
 
+/// A design as shoppers see it: catalog details plus what the 3D view needs.
 class Garment {
   const Garment({
     required this.id,
@@ -110,7 +121,11 @@ class Garment {
   final String? designerId;
   final String? brandId;
   final String genderTarget;
+
+  /// The garment type, such as `tshirt` or `polo`. It picks [modelFileName].
   final String garmentTemplate;
+
+  /// How artwork is printed: `chest_graphic`, `all_over_pattern` or `solid`.
   final String patternMode;
   final String fitCut;
   final String? impactTag;
@@ -127,10 +142,17 @@ class Garment {
   final PrintFitAdjustment frontPrintAdjustment;
   final PrintFitAdjustment backPrintAdjustment;
 
+  /// The artwork to print on the front of the 3D garment.
   String get frontArtworkUrl => frontImageUrl ?? imageUrl;
 
-  /// Resolves the 3D `.glb` file name for a design. Crop tops are women only;
-  /// keep in step with `admin-dashboard/js/dashboard.js`.
+  /// Returns the `.glb` file in `web/tryon/` for a [garmentTemplate].
+  ///
+  /// Unknown templates use `shirt.glb`. `blouse`, `dress` and `skirt` have no
+  /// model file yet, so the try-on page falls back to `shirt.glb` for them too.
+  /// Crop tops are women only, whatever the design's [genderTarget].
+  ///
+  /// Keep in step with `modelFileNameFor` in `admin-dashboard/js/dashboard.js`.
+  /// Models ship with the app, so no sign-in or role is needed to load one.
   static String modelFileNameFor(String garmentTemplate) =>
       switch (garmentTemplate) {
         'crop_top' => 'crop_top_women.glb',
@@ -143,6 +165,7 @@ class Garment {
         _ => 'shirt.glb',
       };
 
+  /// The `.glb` file this design opens, in 3D and on camera.
   String get modelFileName => modelFileNameFor(garmentTemplate);
 
   bool get hasDesignerLinks =>
@@ -176,6 +199,7 @@ String formatPeso(int amount) {
 double? _sizeNumber(Object? value) =>
     value is num ? value.toDouble() : double.tryParse('$value');
 
+/// The largest print size for every garment; also a database check on `designs`.
 const maxPrintScale = 2.0;
 
 /// A 3D garment model option available in the designer studio.
@@ -189,17 +213,24 @@ class GarmentModelOption {
     this.smallLogos = false,
   });
 
+  /// The value saved as `designs.garment_template`.
   final String template;
   final String label;
   final String description;
   final String defaultCategory;
+
+  /// Whether the upload form locks the gender target to women.
   final bool womenOnly;
 
   /// Allows prints small and far enough to the side for a chest logo.
   final bool smallLogos;
 
   // The widest limits are also database checks on `designs`.
+
+  /// The smallest print size this garment allows.
   double get minPrintScale => smallLogos ? 0.2 : 0.5;
+
+  /// The furthest a print may move from the centre, in either direction.
   double get maxPrintOffset => smallLogos ? 1 : 0.5;
 }
 
@@ -241,6 +272,10 @@ const availableGarmentModels = <GarmentModelOption>[
   ),
 ];
 
+/// Returns the studio option for [template].
+///
+/// Falls back to the T-shirt, the first of [availableGarmentModels], for a
+/// template designers can no longer or not yet choose.
 GarmentModelOption garmentModelForTemplate(String template) {
   for (final option in availableGarmentModels) {
     if (option.template == template) return option;
