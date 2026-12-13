@@ -424,8 +424,10 @@ that, run once with the service role key in the environment only:
   (baked normal and AO maps, shape keys `ChestWide`, `WaistWide`, `SleeveWide`,
   `Longer`) and an invisible `Body_Occluder` mannequin on the rig `Hips`,
   `Spine`, `Chest`, `Neck`, `Shoulder/UpperArm/Forearm/Hand .L/.R` and
-  `Hem.F/B/L/R`. Front and back artwork is projected across each half of the
-  shirt, including curved sleeves, in the rest pose, so prints follow the cloth.
+  `Hem.F/B/L/R`. Front and back artwork is projected onto the chest and
+  back in the rest pose, so prints follow the cloth. It is cut off at each
+  model's `zone` in `GARMENTS`, so it never reaches the collar, sleeves or hem.
+  All-over patterns are not cut off.
   Transparent parts of uploaded artwork continue to show the shirt colour.
 - **MediaPipe Pose Landmarker** (`@mediapipe/tasks-vision`) tracks the body.
   Its 3D world landmarks are retargeted onto the rig: hips and chest turn and
@@ -440,9 +442,13 @@ query string. It loads three.js, MediaPipe and the pose model from public
 CDNs, so it needs an internet connection. The camera needs a secure context
 (`localhost` or HTTPS).
 
-The design uploader maps the full artwork canvas to the shirt front/back,
-including the curved sleeves, from the neckline down to the hem. This stretches
-the source artwork to the shirt bounds rather than preserving its aspect ratio.
+The design uploader maps the full artwork canvas to a print box on the chest
+and back (`front`/`back` in `GARMENTS`), stretched to fit it. Designers should
+upload a transparent PNG of the graphic only. If the upload looks like a whole
+garment or has a solid background, the form warns and offers **Remove shirt
+background** (`lib/utils/artwork_background.dart`): it clears the fabric and
+drawn seams on the device, keeps the graphic where it was, and sets the garment
+colour to the removed fabric. It works on flat mockups, not photos with folds.
 Transparent parts of an image do not cover the shirt. The shirt colour is
 automatically matched to the most common visible artwork colour across the
 front and back designs; designers can reapply this match or choose a colour

@@ -122,9 +122,11 @@ class Garment {
 
   String get frontArtworkUrl => frontImageUrl ?? imageUrl;
 
-  /// Resolves the 3D `.glb` file name for a saved [garmentTemplate].
-  static String modelFileNameForTemplate(String garmentTemplate) =>
+  /// Resolves the 3D `.glb` file name for a design. Women's crop tops have
+  /// their own cut; keep in step with `admin-dashboard/js/dashboard.js`.
+  static String modelFileNameFor(String garmentTemplate, String genderTarget) =>
       switch (garmentTemplate) {
+        'crop_top' when genderTarget == 'women' => 'crop_top_women.glb',
         'crop_top' => 'crop_top.glb',
         'blouse' => 'blouse.glb',
         'dress' => 'dress.glb',
@@ -133,7 +135,7 @@ class Garment {
         _ => 'shirt.glb',
       };
 
-  String get modelFileName => modelFileNameForTemplate(garmentTemplate);
+  String get modelFileName => modelFileNameFor(garmentTemplate, genderTarget);
 
   bool get hasDesignerLinks =>
       (instagramUrl?.isNotEmpty ?? false) ||
@@ -172,14 +174,12 @@ class GarmentModelOption {
     required this.template,
     required this.label,
     required this.description,
-    required this.fileName,
     required this.defaultCategory,
   });
 
   final String template;
   final String label;
   final String description;
-  final String fileName;
   final String defaultCategory;
 }
 
@@ -189,14 +189,12 @@ const availableGarmentModels = <GarmentModelOption>[
     template: 'tshirt',
     label: 'T-Shirt',
     description: 'Classic short-sleeve crew-neck tee',
-    fileName: 'shirt.glb',
     defaultCategory: 'T-Shirts',
   ),
   GarmentModelOption(
     template: 'crop_top',
     label: 'Crop Top',
     description: 'Cropped torso fit above the waist',
-    fileName: 'crop_top.glb',
     defaultCategory: 'Crop Tops',
   ),
 ];

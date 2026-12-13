@@ -34,7 +34,12 @@
   body.camera #views { display: none; }
   #views button { border: 1px solid #EAE7DF; border-radius: 999px; padding: 8px 16px; cursor: pointer;
     font: 600 12px system-ui, sans-serif; background: #fff; color: var(--ink); }
-  #views button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  #mannequin { position: fixed; right: 14px; top: 12px; border: 1px solid #EAE7DF; border-radius: 999px;
+    padding: 8px 16px; cursor: pointer; font: 600 12px system-ui, sans-serif; background: #fff; color: var(--ink); }
+  #mannequin[hidden] { display: none; }
+  #views button[aria-pressed="true"], #mannequin[aria-pressed="true"] {
+    background: var(--ink); border-color: var(--ink); color: #fff; }
+  @media (max-width: 460px) { #mannequin { top: 54px; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -51,6 +56,7 @@
   <button type="button" data-view="front" aria-pressed="false">Front</button>
   <button type="button" data-view="back" aria-pressed="false">Back</button>
 </div>
+<button id="mannequin" type="button" aria-pressed="true" hidden>Mannequin</button>
 <div id="status">Loading garment…</div>
 
 <script type="module">
@@ -62,17 +68,30 @@ const MEDIAPIPE_VERSION = '1.0.1';
 const POSE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
 
-// Print panels cover the torso only; the surrounding garment remains fabric.
+// front/back: where the artwork canvas lands at 100% size.
+// zone: artwork is cut off outside it (half width, hem, front and back top), so
+// enlarged prints never reach the sleeves, collar or hem.
 const GARMENTS = {
   'shirt.glb': {
     front: { x0: -0.20, x1: 0.20, y0: 0.95, y1: 1.45 },
     back:  { x0: -0.20, x1: 0.20, y0: 0.95, y1: 1.45 },
+    zone: { x: 0.17, hem: 0.94, frontTop: 1.445, backTop: 1.485 },
     viewY: 1.21,
   },
   'crop_top.glb': {
     front: { x0: -0.14, x1: 0.14, y0: 1.17, y1: 1.45 },
     back:  { x0: -0.14, x1: 0.14, y0: 1.17, y1: 1.45 },
+    zone: { x: 0.16, hem: 1.18, frontTop: 1.445, backTop: 1.45 },
     viewY: 1.31,
+  },
+  // Women's cut: its Body_Occluder is a full mannequin, shown in the 3D preview.
+  'crop_top_women.glb': {
+    front: { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
+    back:  { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
+    zone: { x: 0.13, hem: 1.16, frontTop: 1.41, backTop: 1.45 },
+    viewY: 1.27,
+    mannequin: true,
+    zoomOut: 1.1,
   },
 };
 let activeGarment = GARMENTS['shirt.glb'];
@@ -81,7 +100,7 @@ const DEFAULT_UNMATCHED_COLOR = '#F2F2F2'; // Legacy database default for an unm
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') === 'camera' ? 'camera' : '3d';
 const validModels = new Set([
-  'shirt.glb', 'crop_top.glb', 'blouse.glb', 'dress.glb', 'skirt.glb', 'hoodie.glb',
+  'shirt.glb', 'crop_top.glb', 'crop_top_women.glb', 'blouse.glb', 'dress.glb', 'skirt.glb', 'hoodie.glb',
 ]);
 const modelFromValue = (value) => validModels.has(value) ? value : 'shirt.glb';
 const validSizes = new Set(['S', 'M', 'L', 'XL']);
@@ -153,6 +172,7 @@ if (mode === '3d') {
   camera.position.z = 1000;
 }
 
+let framedZoomOut = 1;
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h);
@@ -162,7 +182,8 @@ function resize() {
     const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
     const fitWidth = 0.55 / (Math.tan(halfFov) * Math.min(camera.aspect, 1));
     const fitHeight = 0.42 / Math.tan(halfFov);
-    const distance = Math.max(fitWidth, fitHeight);
+    framedZoomOut = activeGarment.zoomOut ?? 1;
+    const distance = Math.max(fitWidth, fitHeight) * framedZoomOut;
     const offset = camera.position.clone().sub(controls.target).setLength(distance);
     camera.position.copy(controls.target).add(offset);
   } else {
@@ -187,8 +208,11 @@ const printUniforms = {
   uHasFront: { value: 0 },
   uHasBack: { value: 0 },
   uPatternMode: { value: 0 },
+  uPrintOnSize: { value: 0 },
   uFrontRect: { value: new THREE.Vector4(0, 0, 1, 1) },
   uBackRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+  uFrontZone: { value: new THREE.Vector4(0, 0, 1, 1) },
+  uBackZone: { value: new THREE.Vector4(0, 0, 1, 1) },
   // Camera mode: MediaPipe person mask, so the shirt only covers the body.
   uUseMask: { value: 0 },
   uMask: { value: emptyTexture },
@@ -207,8 +231,12 @@ const shirtMaterial = new THREE.MeshStandardMaterial({
 shirtMaterial.onBeforeCompile = (shader) => {
   Object.assign(shader.uniforms, printUniforms);
   shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRestPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRestPos = position;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRestPos;\nuniform float uPrintOnSize;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRestPos = position;')
+      // Women's cut widens a lot between sizes: place the print on the sized cloth
+      // (the boxes are measured at size M) so artwork isn't stretched with it.
+      .replace('#include <morphtarget_vertex>',
+        '#include <morphtarget_vertex>\nif (uPrintOnSize > 0.5) vRestPos = transformed;');
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
 varying vec3 vRestPos;
@@ -219,13 +247,16 @@ uniform float uHasBack;
 uniform float uPatternMode;
 uniform vec4 uFrontRect;
 uniform vec4 uBackRect;
+uniform vec4 uFrontZone;
+uniform vec4 uBackZone;
 uniform float uUseMask;
 uniform sampler2D uMask;
 uniform vec4 uMaskRect;
 uniform float uMaskMirror;
 uniform float uPixelRatio;
 uniform float uBufferHeight;
-vec4 closetxPrint(sampler2D tex, vec4 rect, float u) {
+vec4 closetxPrint(sampler2D tex, vec4 rect, vec4 zone, float u) {
+  if (any(lessThan(vRestPos.xy, zone.xy)) || any(greaterThan(vRestPos.xy, zone.zw))) return vec4(0.0);
   float v = (vRestPos.y - rect.y) / (rect.w - rect.y);
   if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) return vec4(0.0);
   vec4 printColor = texture2D(tex, vec2(u, 1.0 - v));
@@ -243,12 +274,13 @@ if (gl_FrontFacing) {
   vec4 printColor = vec4(0.0);
   if (uPatternMode < 0.5) {
     if (uHasFront > 0.5 && vRestPos.z > -0.02) {
-      printColor = closetxPrint(uFront, uFrontRect, (vRestPos.x - uFrontRect.x) / (uFrontRect.z - uFrontRect.x));
+      printColor = closetxPrint(uFront, uFrontRect, uFrontZone, (vRestPos.x - uFrontRect.x) / (uFrontRect.z - uFrontRect.x));
     } else if (uHasBack > 0.5 && vRestPos.z < 0.02) {
-      printColor = closetxPrint(uBack, uBackRect, (uBackRect.z - vRestPos.x) / (uBackRect.z - uBackRect.x));
+      printColor = closetxPrint(uBack, uBackRect, uBackZone, (uBackRect.z - vRestPos.x) / (uBackRect.z - uBackRect.x));
     }
   } else if (uPatternMode < 1.5) {
-    vec2 patternUv = fract(vec2(vRestPos.x * 4.0, vRestPos.y * 3.0));
+    // Image rows run top to bottom, so v goes down as y goes up.
+    vec2 patternUv = fract(vec2(vRestPos.x * 4.0, -vRestPos.y * 3.0));
     if (vRestPos.z >= 0.0 && uHasFront > 0.5) {
       printColor = texture2D(uFront, patternUv);
     } else if (vRestPos.z < 0.0 && uHasBack > 0.5) {
@@ -497,6 +529,17 @@ window.addEventListener('message', (event) => {
 // Load the rigged shirt + body occluder
 // ---------------------------------------------------------------------------
 
+// Matte, neutral shop mannequin for the 3D preview.
+const mannequinMaterial = new THREE.MeshStandardMaterial({ color: 0xE6E2DB, roughness: 1, metalness: 0 });
+const mannequinButton = document.getElementById('mannequin');
+let mannequin = null;
+let showMannequin = true;
+mannequinButton.addEventListener('click', () => {
+  showMannequin = !showMannequin;
+  mannequinButton.setAttribute('aria-pressed', String(showMannequin));
+  if (mannequin) mannequin.visible = showMannequin;
+});
+
 const shirtRoot = new THREE.Group();
 scene.add(shirtRoot);
 
@@ -557,6 +600,12 @@ function loadGarmentModel(fileName) {
   shirtMaterial.aoMapIntensity = 1;
   shirtMaterial.needsUpdate = true;
 
+  mannequin = mode === '3d' && activeGarment.mannequin ? occluder : null;
+  mannequinButton.hidden = !mannequin;
+  printUniforms.uPrintOnSize.value = activeGarment.mannequin ? 1 : 0;
+  const { x, hem, frontTop, backTop } = activeGarment.zone;
+  printUniforms.uFrontZone.value.set(-x, hem, x, frontTop);
+  printUniforms.uBackZone.value.set(-x, hem, x, backTop);
   for (const mesh of meshes) {
     mesh.frustumCulled = false;
     if (mesh === shirt) {
@@ -566,10 +615,13 @@ function loadGarmentModel(fileName) {
       // behind the wearer (back, far side, inner collar) is hidden at any angle.
       mesh.material = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
       mesh.renderOrder = -1;
+    } else if (mesh === mannequin) {
+      mesh.material = mannequinMaterial;
+      mesh.visible = showMannequin;
     } else {
       mesh.visible = false;
     }
-    if (mesh.morphTargetDictionary && mesh.visible) rig.morphMeshes.push(mesh);
+    if (mesh.morphTargetDictionary && (mesh.visible || mesh === mannequin)) rig.morphMeshes.push(mesh);
   }
 
   shirtRoot.add(model);
@@ -582,6 +634,7 @@ function loadGarmentModel(fileName) {
     const dy = activeGarment.viewY - controls.target.y;
     controls.target.y += dy;
     camera.position.y += dy;
+    if (framedZoomOut !== (activeGarment.zoomOut ?? 1)) resize();
     controls.update();
   }
   shirtRoot.updateMatrixWorld(true);
@@ -616,6 +669,11 @@ function loadGarmentModel(fileName) {
   rig.torsoLength = rig.shoulderMid.y - rig.hipsPos.y;
   rig.get = get;
   rig.ready = true;
+  if (mannequin) {
+    // Relaxed arms (about 70 degrees down) so the hands stay in the picture.
+    aimBone(get('UpperArm.L'), new THREE.Vector3(0.34, -0.94, 0));
+    aimBone(get('UpperArm.R'), new THREE.Vector3(-0.34, -0.94, 0));
+  }
 
   await designReady;
   await applyDesignColors(model, currentDesign, designColorGeneration);

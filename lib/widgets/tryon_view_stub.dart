@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -12,7 +13,7 @@ import '../models/garment.dart';
 import '../theme.dart';
 import 'skeletons.dart';
 
-bool get isTryOnSupported => Platform.isAndroid;
+bool get isTryOnSupported => defaultTargetPlatform == TargetPlatform.android;
 
 /// Embeds the bundled three.js / MediaPipe try-on page on Android.
 class TryOnView extends StatefulWidget {

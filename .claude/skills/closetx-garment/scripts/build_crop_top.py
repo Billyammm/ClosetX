@@ -1,9 +1,13 @@
 """Build crop_top.glb from shirt.glb. Usage: see ../SKILL.md (args: source.glb output.glb)."""
+import os
 import sys
 
 import bmesh
 import bpy
 from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fit import WELD, clear_skin, export, smooth  # noqa: E402
 
 SRC, OUT = sys.argv[sys.argv.index("--") + 1:]
 
@@ -13,12 +17,6 @@ JOIN = 1.185        # torso loop the hem joins
 BELOW_JOIN = 1.16   # loop just under JOIN; its texture goes on the row above the hem
 TAPER_TOP = 1.30
 TAPER, LONGER, SLEEVE = 0.05, 0.06, 0.042
-SHOULDER_LIFT, SHOULDER_RADIUS = 0.005, 0.05  # keeps XL skin covered with arms raised
-
-
-def smooth(a, b, x):
-    t = max(0, min(1, (x - a) / (b - a)))
-    return t * t * (3 - 2 * t)
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -31,7 +29,7 @@ if mesh.has_custom_normals:
 
 bm = bmesh.new()
 bm.from_mesh(mesh)
-bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=WELD)
 shapes = bm.verts.layers.shape
 keys = [k for k in shapes.keys() if k != "Basis"]
 weights = bm.verts.layers.deform.active
@@ -108,7 +106,7 @@ for v in hem:
     else:
         v.co = Vector((v.co.x * rx, v.co.y * ry, v.co.z + JOIN - HEM_TOP))
 
-# Taper the torso, rescale Longer to the new length, shorten the sleeves, lift the shoulder tops.
+# Taper the torso, rescale Longer to the new length, shorten the sleeves.
 bottom = min(v.co.z for v in bm.verts)
 for v in bm.verts:
     low = smooth(0, 1, (TAPER_TOP - v.co.z) / (TAPER_TOP - bottom))
@@ -121,25 +119,20 @@ for v in bm.verts:
     along = Vector((.188 * side, 0, -.207)).normalized()
     t = (v.co - Vector((.21 * side, 0, 1.43))).dot(along)
     v.co -= along * SLEEVE * smooth(.05, .20, t) * smooth(.25, .85, arm)
-    near_top = 1 - (v.co - Vector((.238 * side, 0, 1.443))).length / SHOULDER_RADIUS
-    v.co += Vector((.5 * side, 0, .866)) * SHOULDER_LIFT * smooth(0, 1, near_top)
 
 for v in bm.verts:
     v[shapes["Basis"]] = v.co
     for k in keys:
         v[shapes[k]] = v.co + delta[v][k]
 join_z = join_ring[0].co.z
-bmesh.ops.remove_doubles(bm, dist=1e-4, verts=[v for v in bm.verts if abs(v.co.z - join_z) < .002])
+bmesh.ops.remove_doubles(bm, dist=WELD, verts=[v for v in bm.verts if abs(v.co.z - join_z) < .002])
+
 for f in bm.faces:
     f.smooth = True
 bm.to_mesh(mesh)
 bm.free()
 
-bpy.ops.object.select_all(action="DESELECT")
-for name in ("Shirt_Blank", "Body_Occluder", "ShirtRig"):
-    bpy.data.objects[name].select_set(True)
-bpy.ops.export_scene.gltf(
-    filepath=OUT, export_format="GLB", use_selection=True, export_animations=False,
-    export_image_format="JPEG", export_image_quality=90,
-    export_skins=True, export_morph=True, export_morph_normal=True)
+
+clear_skin(shirt)
+export(OUT)
 print("BUILT", OUT, len(mesh.vertices), "points, hem at", round(min(v.co.z for v in mesh.vertices), 3))

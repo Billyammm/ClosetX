@@ -14,6 +14,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), *[".."] * 4))
 TRYON = os.path.join(ROOT, "web", "tryon")
 KEYS = ("ChestWide", "WaistWide", "SleeveWide", "Longer")
 MAX_BYTES = 2_000_000
+RAY_STEP = .004  # m between the rays of skin_showing
+INSIDE_LIMIT = 5  # cloth points touching the skin, except with arms down
+SKIN_LIMIT = 20  # stray rays at the collar edge; a visible patch is 30 or more
 LOWER_TORSO = 1.28  # rest height (m) below the armpits
 POSES = {"rest": None, "out": (1, 0, 0), "raised": (.6, 0, .8), "overhead": (.2, 0, .98),
          "forward": (.3, -.95, 0), "down": (.15, 0, -.99)}
@@ -35,9 +38,11 @@ SIZES = read_sizes()
 
 
 class Garment:
-    def __init__(self, path):
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.gltf(filepath=path)
+    def __init__(self, path=None):
+        """Load path, or wrap the garment already in the scene."""
+        if path:
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            bpy.ops.import_scene.gltf(filepath=path)
         skinned = [o for o in bpy.data.objects if o.type == "MESH" and o.find_armature()]
         self.body = next((o for o in skinned if o.name == "Body_Occluder"), None)
         self.cloth = next((o for o in skinned if o is not self.body), None)
@@ -79,8 +84,33 @@ class Garment:
         e.to_mesh_clear()
         return points, faces
 
+    def skin_showing(self):
+        """Rays from 16 directions where skin covers cloth that should be just outside it."""
+        points, faces = self.posed(self.body)
+        cloth, cloth_faces = self.posed(self.cloth)
+        body_tree = BVHTree.FromPolygons(points, faces)
+        cloth_tree = BVHTree.FromPolygons(cloth, cloth_faces)
+        low, high = (Vector([f(p[k] for p in cloth) for k in range(3)]) for f in (min, max))
+        middle, reach = (low + high) / 2, int((high - low).length / 2 / RAY_STEP)
+        count = 0
+        for tilt in (0, 25):
+            for turn in range(0, 360, 45):
+                t, a = math.radians(tilt), math.radians(turn)
+                view = Vector((math.cos(t) * math.sin(a), -math.cos(t) * math.cos(a), math.sin(t)))
+                right = view.cross(Vector((0, 0, 1))).normalized()
+                up = right.cross(view)
+                for i in range(-reach, reach + 1):
+                    for j in range(-reach, reach + 1):
+                        start = middle + (right * i + up * j) * RAY_STEP + view * 2
+                        skin = body_tree.ray_cast(start, -view)[3]
+                        if skin is None:
+                            continue
+                        _, normal, _, d = cloth_tree.ray_cast(start, -view)
+                        count += d is not None and 0 < d - skin < .025 and normal.dot(view) > .1
+        return count
+
     def measure(self):
-        """{(pose, size): (cloth points inside the body, smallest lower-torso gap in mm)}"""
+        """{(pose, size): (cloth points inside the body, smallest lower-torso gap in mm, skin rays)}"""
         body_arm, cloth_arm = self.arm_weight(self.body), self.arm_weight(self.cloth)
         rest = [self.cloth.matrix_world @ v.co for v in self.cloth.data.vertices]
         torso = [i for i, p in enumerate(rest) if p.z < LOWER_TORSO and cloth_arm[i] < .05]
@@ -101,7 +131,8 @@ class Garment:
                 # Arms resting on the sides are normal, so the torso rule ignores them.
                 trunk = BVHTree.FromPolygons(points, [f for f in faces if all(body_arm[i] < .5 for i in f)])
                 result[pose, size] = (sum(distance(whole, p) < -.0005 for p in cloth),
-                                      min(distance(trunk, cloth[i]) for i in torso) * 1000)
+                                      min(distance(trunk, cloth[i]) for i in torso) * 1000,
+                                      self.skin_showing())
         return result
 
     def render(self):
@@ -157,13 +188,10 @@ class Garment:
 def main():
     os.makedirs(OUT, exist_ok=True)
     errors = []
-    shirt = Garment(os.path.join(TRYON, "shirt.glb"))
-    shirt_bones, baseline = shirt.bones, shirt.measure()
+    shirt_bones = Garment(os.path.join(TRYON, "shirt.glb")).bones
 
     g = Garment(GARMENT)
     size = os.path.getsize(GARMENT)
-    if size > MAX_BYTES:
-        errors.append(f"file is {size / 1e6:.1f} MB (limit {MAX_BYTES / 1e6:.0f} MB)")
     if set(g.bones) != set(shirt_bones):
         errors.append(f"bones differ from shirt.glb: {sorted(set(g.bones) ^ set(shirt_bones))}")
     elif any((g.bones[b] - shirt_bones[b]).length > .001 for b in shirt_bones):
@@ -178,15 +206,18 @@ def main():
             if missing:
                 errors.append(f"{o.name} is missing shape keys {sorted(missing)}")
     if not errors:
-        for (pose, s), (inside, gap) in g.measure().items():
-            limit = baseline[pose, s][0]
-            print(f"CHECK {pose:9}{s:3} inside {inside:4} (shirt {limit:4})  lower-torso gap {gap:6.1f} mm")
+        for (pose, s), (inside, gap, skin) in g.measure().items():
+            print(f"CHECK {pose:9}{s:3} inside {inside:4}  lower-torso gap {gap:6.1f} mm  skin {skin:4}")
             if gap < 0:
                 errors.append(f"{pose} {s}: lower torso is {-gap:.1f} mm inside the body")
-            if pose != "down" and inside > limit:
-                errors.append(f"{pose} {s}: {inside} points inside the body, shirt has {limit}")
+            if pose != "down" and inside > INSIDE_LIMIT:
+                errors.append(f"{pose} {s}: {inside} points inside the body (limit {INSIDE_LIMIT})")
+            if skin > SKIN_LIMIT:
+                errors.append(f"{pose} {s}: skin shows over the cloth ({skin} rays, limit {SKIN_LIMIT})")
         g.render()
         print("CHECK renders in", OUT)
+    if size > MAX_BYTES:
+        errors.append(f"file is {size / 1e6:.1f} MB (limit {MAX_BYTES / 1e6:.0f} MB)")
     for e in errors:
         print("CHECK FAIL:", e)
     print("CHECK", "FAIL" if errors else "PASS", f"{size / 1e6:.2f} MB")
@@ -194,4 +225,5 @@ def main():
     sys.exit(1 if errors else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

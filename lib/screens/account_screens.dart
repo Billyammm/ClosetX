@@ -11,9 +11,11 @@ import '../state/closet_store.dart';
 import '../state/session_store.dart';
 import '../supabase/supabase_config.dart';
 import '../theme.dart';
+import '../utils/artwork_background.dart';
 import '../utils/artwork_color.dart';
 import '../utils/network.dart';
 import '../services/sizing_service.dart';
+import '../widgets/artwork_background_dialog.dart';
 import '../widgets/fit_profile_editor.dart';
 import '../widgets/closet_widgets.dart';
 import '../widgets/skeletons.dart';
@@ -1418,6 +1420,13 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   DesignImage? _back;
   String? _frontPreviewUrl;
   String? _backPreviewUrl;
+  bool _frontLooksLikeMockup = false;
+  bool _backLooksLikeMockup = false;
+
+  /// Garment colour taken from a removed mockup. It wins over the artwork's
+  /// own colours, which would turn the garment the colour of the logo.
+  Color? _frontGarmentColor;
+  Color? _backGarmentColor;
   String _adjustedSide = 'front';
   PrintFitAdjustment _frontAdjustment = const PrintFitAdjustment();
   PrintFitAdjustment _backAdjustment = const PrintFitAdjustment();
@@ -1446,23 +1455,83 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   Future<void> _pick({required bool front}) async {
     final image = await _pickImage(context, _picker);
     if (image == null || !mounted) return;
+    _setArtwork(image, front: front);
+    if (front) {
+      _frontAdjustment = const PrintFitAdjustment();
+    } else {
+      _backAdjustment = const PrintFitAdjustment();
+    }
+    if (_adjustedSide == (front ? 'front' : 'back')) _resetAdjustment();
+    await _matchShirtColorToArtwork();
+
+    var looksLikeShirt = false;
+    try {
+      looksLikeShirt = looksLikeMockup(
+        await decodeArtwork(image.bytes, maxWidth: 256),
+      );
+    } catch (error) {
+      debugPrint('Could not check the artwork background: $error');
+    }
+    // The designer may have replaced the image meanwhile.
+    if (!mounted || image != (front ? _front : _back)) return;
+    setState(() {
+      if (front) {
+        _frontLooksLikeMockup = looksLikeShirt;
+      } else {
+        _backLooksLikeMockup = looksLikeShirt;
+      }
+    });
+  }
+
+  void _setArtwork(
+    DesignImage image, {
+    required bool front,
+    Color? garmentColor,
+  }) {
     final previewUrl = createPreviewUrl(image.bytes, image.mimeType);
     setState(() {
       if (front) {
         if (_frontPreviewUrl != null) revokePreviewUrl(_frontPreviewUrl!);
         _front = image;
         _frontPreviewUrl = previewUrl;
-        _frontAdjustment = const PrintFitAdjustment();
-        if (_adjustedSide == 'front') _loadAdjustmentDraft(_frontAdjustment);
+        _frontLooksLikeMockup = false;
+        _frontGarmentColor = garmentColor;
       } else {
         if (_backPreviewUrl != null) revokePreviewUrl(_backPreviewUrl!);
         _back = image;
         _backPreviewUrl = previewUrl;
-        _backAdjustment = const PrintFitAdjustment();
-        if (_adjustedSide == 'back') _loadAdjustmentDraft(_backAdjustment);
+        _backLooksLikeMockup = false;
+        _backGarmentColor = garmentColor;
       }
     });
-    await _matchShirtColorToArtwork();
+  }
+
+  /// Keeps the artwork fit: the graphic stays where it was on the mockup.
+  Future<void> _removeArtworkBackground({required bool front}) async {
+    final image = (front ? _front : _back)!;
+    final cleaned = await showArtworkBackgroundDialog(context, image.bytes);
+    if (cleaned == null || !mounted) return;
+    if (cleaned.png.length > _maxImageBytes) {
+      _showMessage(context, 'Images must be 10 MB or smaller.');
+      return;
+    }
+    _setArtwork(
+      DesignImage(
+        bytes: cleaned.png,
+        fileName: front ? 'front.png' : 'back.png',
+        mimeType: 'image/png',
+      ),
+      front: front,
+      garmentColor: cleaned.garmentColor,
+    );
+    _useGarmentColor(cleaned.garmentColor);
+  }
+
+  void _useGarmentColor(Color color) {
+    final hex = _colorToHex(color);
+    // The 3D page reads #F2F2F2 as "no colour chosen" and would take the
+    // graphic's colour instead.
+    _setShirtColor(hex == '#F2F2F2' ? '#F3F3F3' : hex);
   }
 
   void _loadAdjustmentDraft(PrintFitAdjustment adjustment) {
@@ -1529,6 +1598,11 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
     ];
     if (artworkBytes.isEmpty) {
       _showMessage(context, 'Add front or back artwork first.');
+      return;
+    }
+    final garmentColor = _frontGarmentColor ?? _backGarmentColor;
+    if (garmentColor != null) {
+      _useGarmentColor(garmentColor);
       return;
     }
     try {
@@ -1669,7 +1743,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             Text('Your garment,\nin 3D.', style: headingStyle(29)),
             const SizedBox(height: 8),
             const Text(
-              'Choose a 3D model, add a product photo for the shop, then upload the front and back artwork.',
+              'Choose a 3D model, add a product photo for the shop, then upload your front and back graphics.',
               style: TextStyle(color: muted, fontSize: 13, height: 1.5),
             ),
             const SizedBox(height: 18),
@@ -1784,7 +1858,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'Remove the background from your design before uploading. Transparent PNGs print cleanest on the 3D model.',
+              'Upload a transparent PNG of the graphic only, not a T-shirt mockup. Drawn seams and hems would print on the 3D garment.',
               style: TextStyle(color: muted, fontSize: 12, height: 1.45),
             ),
             const SizedBox(height: 10),
@@ -1807,6 +1881,16 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                 ),
               ],
             ),
+            for (final (label, front, image, looksLikeShirt) in [
+              ('front', true, _front, _frontLooksLikeMockup),
+              ('back', false, _back, _backLooksLikeMockup),
+            ])
+              if (image != null)
+                _ArtworkBackgroundTools(
+                  label: label,
+                  looksLikeMockup: looksLikeShirt,
+                  onRemove: () => _removeArtworkBackground(front: front),
+                ),
             if (isTryOnSupported) ...[
               const SizedBox(height: 18),
               const Text(
@@ -1819,7 +1903,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Artwork prints across the front and back of the 3D model. Adjust it and the 3D preview updates as you move the sliders.',
+                'Artwork prints on the chest and back. Anything that reaches the collar, sleeves or hem is cut off. The 3D preview updates as you move the sliders.',
                 style: TextStyle(color: muted, fontSize: 12, height: 1.45),
               ),
               const SizedBox(height: 8),
@@ -1873,7 +1957,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   onPressed: _resetAdjustment,
-                  child: const Text('Fit to whole model'),
+                  child: const Text('Reset fit'),
                 ),
               ),
             ],
@@ -1991,7 +2075,10 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                     src: tryOnPageUrl(
                       mode: TryOnMode.viewer3d,
                       autoRotate: false,
-                      modelFileName: selectedModel.fileName,
+                      modelFileName: Garment.modelFileNameFor(
+                        _garmentTemplate,
+                        _genderTarget,
+                      ),
                       patternMode: _patternMode,
                       frontImageUrl:
                           _frontPreviewUrl ??
@@ -2507,6 +2594,51 @@ class _ArtworkFitSlider extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// Offers to cut the graphic out, and warns when the upload looks like a whole
+/// garment. Never blocks the upload: a solid badge can look the same.
+class _ArtworkBackgroundTools extends StatelessWidget {
+  const _ArtworkBackgroundTools({
+    required this.label,
+    required this.looksLikeMockup,
+    required this.onRemove,
+  });
+
+  final String label;
+  final bool looksLikeMockup;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = TextButton.icon(
+      onPressed: onRemove,
+      icon: const Icon(Icons.auto_fix_high_rounded),
+      label: Text('Remove shirt background ($label)'),
+    );
+    if (!looksLikeMockup) {
+      return Align(alignment: Alignment.centerLeft, child: button);
+    }
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Your $label artwork looks like a whole shirt or has a solid background. Its outline and seams would print on the 3D garment.',
+            style: const TextStyle(color: ink, fontSize: 13, height: 1.45),
+          ),
+          button,
+        ],
+      ),
+    );
+  }
 }
 
 class _ArtworkPicker extends StatelessWidget {

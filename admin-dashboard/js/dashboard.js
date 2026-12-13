@@ -37,8 +37,9 @@ function safeImageSource(value) {
     }
 }
 
-function modelFileNameForTemplate(template) {
-    if (template === 'crop_top') return 'crop_top.glb';
+// Keep in step with Garment.modelFileNameFor in lib/models/garment.dart.
+function modelFileNameFor(template, genderTarget) {
+    if (template === 'crop_top') return genderTarget === 'women' ? 'crop_top_women.glb' : 'crop_top.glb';
     return 'shirt.glb';
 }
 
@@ -46,7 +47,7 @@ function design3dPreviewUrl(design) {
     const previewUrl = new URL('tryon/index.html', window.location.href);
     previewUrl.searchParams.set('mode', '3d');
     previewUrl.searchParams.set('autoRotate', 'false');
-    previewUrl.searchParams.set('model', modelFileNameForTemplate(design.garment_template));
+    previewUrl.searchParams.set('model', modelFileNameFor(design.garment_template, design.gender_target));
     if (design.pattern_mode) previewUrl.searchParams.set('patternMode', design.pattern_mode);
     const frontImageUrl = safeImageSource(design.front_image_url);
     const backImageUrl = safeImageSource(design.back_image_url);
@@ -395,7 +396,7 @@ async function loadShopperCount() {
 async function loadDesigns() {
     const data = await fetchAllPages(() => closetxSupabase
         .from('designs')
-        .select('id, designer_id, brand_id, title, description, front_image_url, back_image_url, thumbnail_url, price, category, shirt_color, garment_template, pattern_mode, front_print_scale, front_print_offset_x, front_print_offset_y, back_print_scale, back_print_offset_x, back_print_offset_y, is_published, review_status, rejection_reason, created_at, brands(name, bio, location, logo_url)')
+        .select('id, designer_id, brand_id, title, description, front_image_url, back_image_url, thumbnail_url, price, category, shirt_color, gender_target, garment_template, pattern_mode, front_print_scale, front_print_offset_x, front_print_offset_y, back_print_scale, back_print_offset_x, back_print_offset_y, is_published, review_status, rejection_reason, created_at, brands(name, bio, location, logo_url)')
         .order('created_at', { ascending: false })
         .order('id'), 'designs');
 
