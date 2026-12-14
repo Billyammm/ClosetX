@@ -426,8 +426,9 @@ the web and in a WebView on Android:
   Its 3D world landmarks are retargeted onto the rig: hips and chest turn and
   lean in 3D (so turning sideways or around keeps the shirt on), upper arms and
   forearms aim at the elbows and wrists, and hem bones lag behind for sway. The
-  2D landmarks place and size the shirt on screen; the person mask and the
-  occluder hide whatever should be behind the body. The nose position decides
+  2D landmarks place and size the shirt on screen; the shoulders rise with the
+  arms, the sleeves move to the person's shoulder width, and the occluder hides
+  whatever should be behind the body. The nose position decides
   front versus back when MediaPipe mixes up left and right.
 
 The page reads these from its query string:

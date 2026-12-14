@@ -231,13 +231,6 @@ const printUniforms = {
   uFrontZone: { value: new THREE.Vector4(0, 0, 1, 1) },
   uBackZone: { value: new THREE.Vector4(0, 0, 1, 1) },
   uFrontPlacket: { value: new THREE.Vector2(0, 9) },
-  // Camera mode: MediaPipe person mask, so the shirt only covers the body.
-  uUseMask: { value: 0 },
-  uMask: { value: emptyTexture },
-  uMaskRect: { value: new THREE.Vector4(0, 0, 1, 1) }, // video x, y, w, h in CSS px
-  uMaskMirror: { value: 0 },
-  uPixelRatio: { value: 1 },
-  uBufferHeight: { value: 1 },
 };
 
 // Both sides are drawn so gaps (armpits, sleeve openings) show fabric rather
@@ -269,12 +262,6 @@ uniform vec4 uBackRect;
 uniform vec4 uFrontZone;
 uniform vec4 uBackZone;
 uniform vec2 uFrontPlacket;
-uniform float uUseMask;
-uniform sampler2D uMask;
-uniform vec4 uMaskRect;
-uniform float uMaskMirror;
-uniform float uPixelRatio;
-uniform float uBufferHeight;
 vec4 closetxPrint(sampler2D tex, vec4 rect, vec4 zone, float u) {
   if (any(lessThan(vRestPos.xy, zone.xy)) || any(greaterThan(vRestPos.xy, zone.zw))) return vec4(0.0);
   float v = (vRestPos.y - rect.y) / (rect.w - rect.y);
@@ -284,12 +271,6 @@ vec4 closetxPrint(sampler2D tex, vec4 rect, vec4 zone, float u) {
   return printColor;
 }`)
     .replace('#include <map_fragment>', `#include <map_fragment>
-if (uUseMask > 0.5) {
-  vec2 css = vec2(gl_FragCoord.x, uBufferHeight - gl_FragCoord.y) / uPixelRatio;
-  vec2 maskUv = (css - uMaskRect.xy) / uMaskRect.zw;
-  if (uMaskMirror > 0.5) maskUv.x = 1.0 - maskUv.x;
-  if (texture2D(uMask, maskUv).r < 0.3) discard;
-}
 if (gl_FrontFacing) {
   vec4 printColor = vec4(0.0);
   if (uPatternMode < 0.5) {
@@ -596,6 +577,64 @@ let activeModelFileName = null;
 let requestedModelFileName = null;
 let modelLoadGeneration = 0;
 
+// On camera the body only writes depth. Seen from the front or back, its arms are
+// set back a little so a hanging arm can't cut a hole in the side of a loose
+// shirt. Arms held well in front still show, and so do arms seen from the side.
+const ARM_SETBACK = 0.06; // metres
+const armSetback = { value: 0 }; // screen pixels
+const occluderMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+occluderMaterial.onBeforeCompile = (shader) => {
+  shader.uniforms.uArmSetback = armSetback;
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float arm;\nuniform float uArmSetback;')
+    .replace('#include <project_vertex>', `#include <project_vertex>
+mvPosition.z -= arm * uArmSetback;
+gl_Position = projectionMatrix * mvPosition;`);
+};
+
+// How much each body vertex follows the arm bones (0 to 1).
+function markArms(mesh) {
+  const isArm = mesh.skeleton.bones.map((bone) => /^(UpperArm|Forearm|Hand)/.test(bone.name));
+  const { skinIndex, skinWeight } = mesh.geometry.attributes;
+  const arm = new Float32Array(skinIndex.count);
+  for (let i = 0; i < arm.length; i++) {
+    for (let k = 0; k < 4; k++) {
+      if (isArm[skinIndex.getComponent(i, k)]) arm[i] += skinWeight.getComponent(i, k);
+    }
+  }
+  mesh.geometry.setAttribute('arm', new THREE.BufferAttribute(arm, 1));
+
+  // All bodies except the mannequin have a plain box for a hand, which cut a
+  // square hole in the shirt. Shrink it to a point and put a rounded fist there.
+  if (activeGarment.mannequin) return;
+  const { position } = mesh.geometry.attributes;
+  mesh.skeleton.bones.forEach((bone, b) => {
+    if (!bone.name.startsWith('Hand')) return;
+    const toBone = mesh.skeleton.boneInverses[b];
+    const points = [];
+    for (let i = 0; i < position.count; i++) {
+      if (skinIndex.getX(i) === b && skinWeight.getX(i) > 0.5) points.push(i);
+    }
+    if (!points.length) return;
+    const at = (i) => new THREE.Vector3().fromBufferAttribute(position, i);
+    const box = new THREE.Box3().setFromPoints(points.map((i) => at(i).applyMatrix4(toBone)));
+    const size = box.getSize(new THREE.Vector3());
+    const width = Math.max(size.x, size.z) / 2;
+    const geometry = new THREE.SphereGeometry(1, 16, 12);
+    geometry.setAttribute('arm',
+      new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(1), 1));
+    const fist = new THREE.Mesh(geometry, occluderMaterial);
+    fist.scale.set(width, size.y * 0.65, width); // reaches back over the wrist
+    box.getCenter(fist.position);
+    fist.position.y = box.max.y - fist.scale.y;
+    fist.renderOrder = -1;
+    fist.frustumCulled = false;
+    const centre = fist.position.clone().applyMatrix4(toBone.clone().invert());
+    for (const i of points) position.setXYZ(i, centre.x, centre.y, centre.z);
+    bone.add(fist);
+  });
+}
+
 function loadGarmentModel(fileName) {
   const selectedFile = modelFromValue(fileName);
   if (selectedFile === requestedModelFileName) return;
@@ -640,7 +679,8 @@ function loadGarmentModel(fileName) {
     } else if (mesh === occluder && mode === 'camera') {
       // Invisible body: writes depth only, so whatever part of the shirt is
       // behind the wearer (back, far side, inner collar) is hidden at any angle.
-      mesh.material = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+      mesh.material = occluderMaterial;
+      markArms(mesh);
       mesh.renderOrder = -1;
     } else if (mesh === mannequin) {
       mesh.material = mannequinMaterial;
@@ -671,6 +711,7 @@ function loadGarmentModel(fileName) {
     if (!bone.isBone) return;
     rig.bones[bone.name] = {
       bone,
+      restPosition: bone.position.clone(),
       restLocal: bone.quaternion.clone(),
       restWorld: bone.getWorldQuaternion(new THREE.Quaternion()),
       axis: new THREE.Vector3(0, 1, 0),
@@ -793,7 +834,6 @@ let facingMode = 'user';
 let lastVideoTime = -1;
 let lostSince = 0;
 let goodStreak = 0;
-let maskTexture = null;
 
 async function createLandmarker() {
   const vision = await import(
@@ -807,7 +847,6 @@ async function createLandmarker() {
     minPoseDetectionConfidence: 0.5,
     minPosePresenceConfidence: 0.5,
     minTrackingConfidence: 0.5,
-    outputSegmentationMasks: true,
   });
   try {
     return await vision.PoseLandmarker.createFromOptions(fileset, options('GPU'));
@@ -881,46 +920,13 @@ function toScreen(lm) {
   };
 }
 
-// Copy MediaPipe's person mask into a texture the shirt shader samples, so
-// the shirt is hidden wherever the camera sees background instead of body.
-function updateMask(mask) {
-  const { width, height } = mask;
-  const values = mask.getAsFloat32Array();
-  if (!maskTexture || maskTexture.image.width !== width || maskTexture.image.height !== height) {
-    maskTexture?.dispose();
-    maskTexture = new THREE.DataTexture(new Uint8Array(width * height), width, height,
-      THREE.RedFormat, THREE.UnsignedByteType);
-    maskTexture.unpackAlignment = 1;
-    maskTexture.minFilter = maskTexture.magFilter = THREE.LinearFilter;
-    maskTexture.wrapS = maskTexture.wrapT = THREE.ClampToEdgeWrapping;
-    printUniforms.uMask.value = maskTexture;
-  }
-  const data = maskTexture.image.data;
-  // Blend with the previous mask so the shirt's edges don't flicker.
-  for (let i = 0; i < data.length; i++) data[i] = data[i] * 0.4 + values[i] * 255 * 0.6;
-  maskTexture.needsUpdate = true;
-
-  const r = videoRect();
-  printUniforms.uMaskRect.value.set(r.x, r.y, r.w, r.h);
-  printUniforms.uMaskMirror.value = facingMode === 'user' ? 1 : 0;
-  printUniforms.uPixelRatio.value = renderer.getPixelRatio();
-  printUniforms.uBufferHeight.value = renderer.domElement.height;
-  printUniforms.uUseMask.value = 1;
-}
-
 function trackPose() {
   if (!landmarker || !rig.ready || video.readyState < 2) return;
   if (video.currentTime === lastVideoTime) return;
   lastVideoTime = video.currentTime;
 
   const result = landmarker.detectForVideo(video, performance.now());
-  try {
-    const mask = result.segmentationMasks?.[0];
-    if (mask) updateMask(mask);
-    applyPose(result.landmarks?.[0], result.worldLandmarks?.[0]);
-  } finally {
-    result.close?.();
-  }
+  applyPose(result.landmarks?.[0], result.worldLandmarks?.[0]);
 }
 
 // ---------------------------------------------------------------------------
@@ -933,6 +939,8 @@ const tracking = {
   world: null,      // smoothed 3D points (metres, display space, +Y up, +Z to viewer)
   front: null,      // last body front direction, for the left/right swap guard
   armTargets: {},   // last good aim direction per limb
+  shoulderIn: 0.85, // sleeve joint distance from the neck, 1 = as modelled
+  lift: {},         // last good shoulder lift per side (radians)
   hem: {},          // lagging hem rotations (sway)
   fit: { ChestWide: 0.65, WaistWide: 0.65, SleeveWide: 0.7, Longer: 0.5 },
 };
@@ -974,11 +982,12 @@ function applyPose(pose, world) {
   for (const i of TRACKED) {
     const p = toScreen(pose[i]);
     const w = toDisplay3D(world[i]);
+    const worldFilter = i >= 13 && i <= 16 ? ARM_FILTER : WORLD_FILTER;
     screen[i] = { x: filtered(`s${i}x`, p.x, t, SCREEN_FILTER), y: filtered(`s${i}y`, p.y, t, SCREEN_FILTER), v: p.v };
     display[i] = new THREE.Vector3(
-      filtered(`w${i}x`, w.x, t, WORLD_FILTER),
-      filtered(`w${i}y`, w.y, t, WORLD_FILTER),
-      filtered(`w${i}z`, w.z, t, WORLD_FILTER),
+      filtered(`w${i}x`, w.x, t, worldFilter),
+      filtered(`w${i}y`, w.y, t, worldFilter),
+      filtered(`w${i}z`, w.z, t, worldFilter),
     );
   }
   tracking.screen = screen;
@@ -997,14 +1006,16 @@ function applyPose(pose, world) {
 // One Euro filter (Casiez et al.): adaptive low-pass for noisy tracking data.
 const SCREEN_FILTER = { minCutoff: 0.7, beta: 0.012 }; // pixels
 const WORLD_FILTER = { minCutoff: 0.7, beta: 3.0 };    // metres
+// Elbows and wrists move fastest; trailing sleeves and hands are easy to see.
+const ARM_FILTER = { minCutoff: 1, beta: 10, speedCutoff: 3 };
 const filters = new Map();
-function filtered(key, value, t, { minCutoff, beta }) {
+function filtered(key, value, t, { minCutoff, beta, speedCutoff = 1 }) {
   const alpha = (dt, cutoff) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
   let f = filters.get(key);
   if (!f) { filters.set(key, { x: value, dx: 0, t }); return value; }
   const dt = Math.max(t - f.t, 1e-3);
   f.t = t;
-  f.dx += alpha(dt, 1.0) * ((value - f.x) / dt - f.dx);
+  f.dx += alpha(dt, speedCutoff) * ((value - f.x) / dt - f.dx);
   f.x += alpha(dt, minCutoff + beta * Math.abs(f.dx)) * (value - f.x);
   return f.x;
 }
@@ -1027,7 +1038,7 @@ function restorePose(snapshot) {
 // Ease the displayed pose towards the latest solved pose (frame-rate independent).
 function easePose(dt) {
   if (!poseTarget || !shirtRoot.visible) return;
-  const k = 1 - Math.exp(-dt * 22);
+  const k = 1 - Math.exp(-dt * 40);
   for (const [bone, q] of poseTarget.bones) bone.quaternion.slerp(q, k);
   shirtRoot.position.lerp(poseTarget.position, k);
   shirtRoot.scale.setScalar(THREE.MathUtils.lerp(shirtRoot.scale.x, poseTarget.scale, k));
@@ -1082,6 +1093,9 @@ function aimBone(entry, dir) {
   setWorldRotation(entry, _q2.clone().multiply(restNow));
 }
 
+const SHOULDER_TOP = 0.06; // share of the torso length
+const SHOULDER_LIFT = THREE.MathUtils.degToRad(28);
+
 function solve(screen, world, vis) {
   const get = rig.get;
 
@@ -1131,11 +1145,23 @@ function solve(screen, world, vis) {
   if (spineE) setWorldRotation(spineE, frame.hips.clone().slerp(frame.chest, 0.5).multiply(spineE.restWorld));
   const chestE = get('Chest');
   if (chestE) setWorldRotation(chestE, frame.chest.clone().multiply(chestE.restWorld));
-  for (const name of ['Neck', 'Shoulder.L', 'Shoulder.R']) resetBone(get(name));
+  resetBone(get('Neck'));
+  const chestUp = new THREE.Vector3(0, 1, 0).applyQuaternion(frame.chest);
 
   // Arms: aim the upper arm at the elbow and the forearm at the wrist. Hold
   // the last good direction while a joint is hidden (the far arm in profile).
   for (const [side, ids] of [['L', left], ['R', right]]) {
+    if (vis(ids.el) > 0.35 && vis(ids.sh) > 0.35) {
+      // Shoulders rise with the arms: nothing while they hang, SHOULDER_LIFT overhead.
+      const raised = world[ids.el].clone().sub(world[ids.sh]).normalize().dot(chestUp);
+      tracking.lift[side] = SHOULDER_LIFT * THREE.MathUtils.clamp((raised + 0.4) / 1.4, 0, 1);
+    }
+    const lift = (side === 'L' ? 1 : -1) * (tracking.lift[side] ?? 0);
+    const shoulderE = get(`Shoulder.${side}`);
+    if (shoulderE) {
+      setWorldRotation(shoulderE, frame.chest.clone()
+        .multiply(_q2.setFromAxisAngle(_v.set(0, 0, 1), lift)).multiply(shoulderE.restWorld));
+    }
     const limbs = [[`UpperArm.${side}`, ids.sh, ids.el], [`Forearm.${side}`, ids.el, ids.wr]];
     for (const [name, from, to] of limbs) {
       const e = get(name);
@@ -1167,6 +1193,15 @@ function solve(screen, world, vis) {
   const shoulder3D = world[left.sh].distanceTo(world[right.sh]);
   const hip3D = world[left.hip].distanceTo(world[right.hip]);
   const shoulderRatio = (shoulder3D / torso3D) / (rig.shoulderWidth / rig.torsoLength);
+  // Slide the sleeves in or out to the person's shoulder joints. Skipped while the
+  // arms are up or the body is turned, when the measured width is too small.
+  if (frame.front.z > 0.8 && Math.max(tracking.lift.L ?? 0, tracking.lift.R ?? 0) < 0.1) {
+    tracking.shoulderIn += (THREE.MathUtils.clamp(shoulderRatio, 0.72, 1.05) - tracking.shoulderIn) * 0.05;
+  }
+  for (const side of ['L', 'R']) {
+    const { bone, restPosition } = get(`UpperArm.${side}`);
+    bone.position.copy(restPosition).multiplyScalar(tracking.shoulderIn);
+  }
   const goals = {
     ChestWide: THREE.MathUtils.clamp(0.65 + (shoulderRatio - 1) * 2.5, 0, 1),
     WaistWide: THREE.MathUtils.clamp(0.65 + (hip3D / torso3D - 0.45) * 2.5, 0, 1),
@@ -1183,14 +1218,19 @@ function solve(screen, world, vis) {
   const len2D = flat(screen[left.sh], screen[right.sh]) + flat(shMid2, hipMid2);
   const len3D = flat(world[left.sh], world[right.sh]) + flat(frame.shMid, frame.hipMid);
   const pxPerMetre = len2D / Math.max(len3D, 1e-3);
-  const bodyScale = torso3D / rig.torsoLength; // the person's torso vs the model's
+  // The tracked joints sit inside the shoulders; the model's sit near the skin on top.
+  shMid2.x += (shMid2.x - hipMid2.x) * SHOULDER_TOP;
+  shMid2.y += (shMid2.y - hipMid2.y) * SHOULDER_TOP;
+  const bodyScale = torso3D * (1 + SHOULDER_TOP) / rig.torsoLength; // the person's torso vs the model's
   shirtRoot.scale.setScalar(pxPerMetre * bodyScale);
+  armSetback.value = ARM_SETBACK * Math.abs(frame.front.z) * shirtRoot.scale.x;
 
   // Place: line the model's shoulder and hip centres up with the person's.
   shirtRoot.updateMatrixWorld(true);
+  // Measured at the neck end of the shoulders, so lifting them doesn't push the chest down.
   const modelSh = new THREE.Vector3()
-    .addVectors(get('UpperArm.L').bone.getWorldPosition(new THREE.Vector3()),
-      get('UpperArm.R').bone.getWorldPosition(new THREE.Vector3()))
+    .addVectors(get('Shoulder.L').bone.getWorldPosition(new THREE.Vector3()),
+      get('Shoulder.R').bone.getWorldPosition(new THREE.Vector3()))
     .multiplyScalar(0.5);
   const modelHip = hipsE.bone.getWorldPosition(new THREE.Vector3());
   shirtRoot.position.set(
