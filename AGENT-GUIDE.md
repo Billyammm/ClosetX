@@ -13,7 +13,7 @@ Stack: Flutter 3.47.9 / Dart `^3.8.0`; Supabase (Auth, Postgres + RLS, Storage, 
 | Path | What it is | Read when |
 |---|---|---|
 | `README.md` | Authoritative setup, deploy, migration, accounts, try-on docs | Always first for anything operational |
-| `pubspec.yaml` | Dependencies; app version `1.2.0+20` | Always |
+| `pubspec.yaml` | Dependencies; app version `1.2.1+21` | Always |
 | `lib/main.dart`, `lib/app.dart` | Bootstrap, login → role setup → shell/nav | Navigation, startup, auth gates |
 | `lib/data/closetx_repository.dart` | All Supabase queries/writes; the data API | Any data/model change |
 | `lib/state/closet_store.dart`, `session_store.dart` | Catalog, Fitting List/cart, session/profile state | UI state changes |
@@ -23,7 +23,7 @@ Stack: Flutter 3.47.9 / Dart `^3.8.0`; Supabase (Auth, Postgres + RLS, Storage, 
 | `web/tryon/index.html`, `shirt.glb`, `crop_top_women.glb`, `polo.glb`, `button_down_polo.glb`, `hoodie.glb`, `dress.glb`, `dress_sleeveless.glb` | three.js + MediaPipe runtime; try-on visuals and behavior | Try-on changes (not the Flutter app) |
 | `supabase/migrations/*.sql` | Schema, timestamp order. Base is `20261006000000`; later files are additive | Schema changes. Read the newest first for current shape, base for origin |
 | `supabase/functions/*/index.ts` | 5 Edge Functions: lockout, password reset, designer application review, admin removal functions (sign-up uses Supabase Auth directly) | Auth/admin/server logic |
-| `admin-dashboard/` | Separate static dashboard (`VERSION` 1.2.7), own Supabase client, admin moderation/charts | Dashboard changes |
+| `admin-dashboard/` | Separate static dashboard (`VERSION` 1.2.8), own Supabase client, admin moderation/charts | Dashboard changes |
 | `scripts/install-latest-app.ps1` / `.cmd` | Release installer that rebuilds and installs the signed APK | Android updates |
 | `.github/workflows/*` | `web-deploy.yml` (main → Vercel) and `android-release.yml` (`v*` tag → signed APK + GitHub Release) | CI/deploy changes |
 | `unity-mvp/` | Standalone AR scaffold (AR Foundation/ARCore), **not wired** | Only if asked about that MVP |
