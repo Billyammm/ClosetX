@@ -522,7 +522,6 @@ const designReady = applyDesign({
 
 // GLTFLoader strips "." from node names ("UpperArm.L" -> "UpperArmL").
 const boneKey = (name) => name.replace(/\./g, '');
-let loggedMeshMaterials = false;
 const garmentLoader = new GLTFLoader();
 let activeModelFileName = null;
 let requestedModelFileName = null;
@@ -546,14 +545,6 @@ function loadGarmentModel(fileName) {
   const model = gltf.scene;
   const meshes = [];
   model.traverse((o) => { if (o.isMesh) meshes.push(o); });
-  if (!loggedMeshMaterials) {
-    loggedMeshMaterials = true;
-    console.log('[ClosetX shirt GLTF] meshes/materials:', JSON.stringify(meshes.map((mesh) => ({
-      mesh: mesh.name,
-      materials: (Array.isArray(mesh.material) ? mesh.material : [mesh.material])
-        .map((material) => material?.name || '(unnamed)'),
-    }))));
-  }
   const occluder = meshes.find((m) => m.name === 'Body_Occluder');
   const shirt = meshes.find((m) => m.name.startsWith('Shirt')) ?? meshes.find((m) => m !== occluder);
 
