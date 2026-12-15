@@ -17,6 +17,7 @@ void main() {
       'button_down_polo',
       'hoodie',
       'crop_top',
+      'dress',
     ]);
   });
 
@@ -168,6 +169,107 @@ void main() {
     await pickGarment('T-Shirt');
     final held = preview().frontAdjustment;
     expect((held.scale, held.offsetX, held.offsetY), (0.5, 0.5, -0.5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a dress takes one fabric swatch, or front and back graphics', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 3400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final folder = Directory.systemTemp.createTempSync('closetx-fabric');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final swatch = blankArt()..fill(0, 0, 40, 40, 0xA03050);
+    await tester.runAsync(
+      () async => File(
+        '${folder.path}/swatch.png',
+      ).writeAsBytesSync(await swatch.raster.toPng()),
+    );
+    const channel = MethodChannel('plugins.flutter.io/image_picker');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => '${folder.path}/swatch.png',
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const MaterialApp(home: UploadDesignScreen()));
+    await tester.pumpAndSettle();
+    TryOnView preview() => tester.widget<TryOnView>(find.byType(TryOnView));
+    String? query(String name) =>
+        Uri.parse(preview().src).queryParameters[name];
+    Future<void> tapSwatch(String hex) async {
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              widget.properties.label == 'Garment colour $hex',
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pickGarment(String name) async {
+      await tester.tap(find.byKey(const ValueKey('garment_model_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Fabric pattern'), findsNothing);
+    await tapSwatch('#2F4A6D');
+    await pickGarment('Dress');
+    expect(query('model'), 'dress.glb');
+    expect(query('patternMode'), 'all_over_pattern');
+    expect(find.text('Dresses'), findsOneWidget);
+    expect(find.text('Dress is women only.'), findsOneWidget);
+    expect(find.text('Add Front'), findsNothing);
+    expect(find.text('Pattern mode'), findsNothing);
+    // The T-shirt's colour does not dye the fabric.
+    expect(preview().shirtColorHex, '#FEFEFE');
+
+    await tester.tap(find.text('Add Fabric'));
+    await settleArtwork(tester, until: find.text('Fabric · tap to replace'));
+    final bytes = preview().frontArtworkBytes;
+    expect(bytes, isNotNull);
+    expect(preview().backArtworkBytes, isNull);
+    expect(preview().shirtColorHex, '#FEFEFE');
+
+    final size = tester.widget<Slider>(find.byType(Slider));
+    expect((size.min, size.max, size.divisions), (0.2, 2, 36));
+    expect(find.text('20 cm'), findsOneWidget);
+    size.onChanged!(0.2);
+    await tester.pumpAndSettle();
+    expect(find.text('4 cm'), findsOneWidget);
+    expect(preview().frontAdjustment.scale, 0.2);
+    await tapSwatch('#A33A3A');
+
+    // Each mode keeps its own colour, image and placement.
+    await tester.tap(find.text('Front and back graphics'));
+    await tester.pumpAndSettle();
+    expect(query('patternMode'), 'chest_graphic');
+    expect(preview().shirtColorHex, '#2F4A6D');
+    expect(preview().frontArtworkBytes, isNull);
+    expect(preview().frontAdjustment.scale, 1);
+    expect(find.text('Add Front'), findsOneWidget);
+    expect(find.byType(Slider), findsNWidgets(3));
+
+    await tester.tap(find.text('Fabric pattern'));
+    await tester.pumpAndSettle();
+    expect(preview().shirtColorHex, '#A33A3A');
+    expect(preview().frontArtworkBytes, same(bytes));
+    expect(preview().frontAdjustment.scale, 0.2);
+
+    await tester.tap(find.text('Reset all'));
+    await tester.pumpAndSettle();
+    expect(preview().frontAdjustment.scale, 1);
+
+    await pickGarment('T-Shirt');
+    expect(query('patternMode'), 'chest_graphic');
+    expect(preview().shirtColorHex, '#2F4A6D');
+    expect(find.text('Pattern mode'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

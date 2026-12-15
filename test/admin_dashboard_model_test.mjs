@@ -19,8 +19,8 @@ test("every crop top opens the women's cut", () => {
   }
 });
 
-test('both polos and the hoodie open their own model', () => {
-  for (const template of ['polo', 'button_down_polo', 'hoodie']) {
+test('both polos, the hoodie and the dress open their own model', () => {
+  for (const template of ['polo', 'button_down_polo', 'hoodie', 'dress']) {
     assert.equal(modelFor(template), `${template}.glb`);
   }
 });

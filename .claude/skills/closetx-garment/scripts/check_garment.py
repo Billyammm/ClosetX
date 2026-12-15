@@ -22,6 +22,11 @@ POSES = {"rest": None, "out": (1, 0, 0), "raised": (.6, 0, .8), "overhead": (.2,
          "forward": (.3, -.95, 0), "down": (.15, 0, -.99)}
 BENT = {"elbows": ((.35, 0, -.94), (.05, -.95, .30)), "elbows up": ((1, 0, 0), (.05, -.10, 1))}  # upper arm, forearm; long sleeves only
 
+SKIRT = .80  # a hem below this hangs free of the body and gets the sway check
+HEM_LAG = .25  # share of the turn the hem bones catch up per tracked frame; current.slerp in index.html
+JITTER_LIMIT = 4  # mm of hem movement (RMS) for 1 degree of tracking noise at the hips
+SWING = {"lean": ((1, 0, 0), 8), "lean back": ((1, 0, 0), -8), "tilt": ((0, 1, 0), 8), "turn": ((0, 0, 1), 15)}
+
 
 def read_sizes():
     """Shape-key values per size, as the try-on page computes them."""
@@ -78,6 +83,54 @@ class Garment:
                 head = Matrix.Translation(bone.matrix.translation)
                 bone.matrix = head @ turn.to_matrix().to_4x4() @ head.inverted() @ bone.matrix
         bpy.context.view_layer.update()
+
+    def swing(self, axis, hips, hem):
+        """Turn the hips and the hem bones by degrees about a world axis, as solve() does."""
+        self.set_pose("rest")
+        pose = self.rig.pose.bones
+        for name, degrees in (("Hips", hips), *((n, hem) for n in ("Hem.F", "Hem.B", "Hem.L", "Hem.R"))):
+            head = Matrix.Translation(pose[name].matrix.translation)
+            turn = Matrix.Rotation(math.radians(degrees), 4, Vector(axis))
+            pose[name].matrix = head @ turn @ self.rig.data.bones[name].matrix_local.to_3x3().to_4x4()
+            bpy.context.view_layer.update()
+
+    def skirt_errors(self):
+        """Hem steadiness under noisy tracking, and clearance while the hem lags behind the hips."""
+        errors = []
+        self.set_size("XL")
+        for axis_name, axis in (("lean", (1, 0, 0)), ("tilt", (0, 1, 0))):
+            def moved(hips, hem):
+                self.swing(axis, hips, hem)
+                return np.array(self.posed(self.cloth)[0])
+            rest = moved(0, 0)
+            low = rest[:, 2] < rest[:, 2].min() + .02
+            # Movement for 1 degree at the hips alone and at the hem bones alone; they add up.
+            by_hips, by_hem = moved(1, 0)[low] - rest[low], moved(0, 1)[low] - rest[low]
+            stiff = np.linalg.norm(by_hips + by_hem, axis=1).mean() * 1000
+            # Random noise on each tracked frame, with the hem bones following it through HEM_LAG.
+            a = HEM_LAG
+            square = (by_hips ** 2 + a / (2 - a) * by_hem ** 2 + 2 * a * by_hips * by_hem).sum(1)
+            jitter = np.sqrt(square).mean() * 1000
+            print(f"CHECK hem jitter per degree, {axis_name:5} {jitter:4.1f} mm  (following the hips only: {stiff:.1f} mm)")
+            if jitter > JITTER_LIMIT:
+                errors.append(f"hem jitters {jitter:.1f} mm per degree of {axis_name} (limit {JITTER_LIMIT})")
+        for name, (axis, lag) in SWING.items():
+            for size in SIZES:
+                self.set_size(size)
+                self.swing(axis, lag, 0)
+                points, faces = self.posed(self.body)
+                tree = BVHTree.FromPolygons(points, faces)
+                inside, floor = 0, min(p.z for p in points)
+                for p in self.posed(self.cloth)[0]:
+                    if p.z < floor:  # below the mannequin's flat end there is no body to touch
+                        continue
+                    q, normal, _, d = tree.find_nearest(p)
+                    inside += d > .0005 and (p - q).dot(normal) < 0
+                skin = self.skin_showing()
+                print(f"CHECK hem lags {name:10}{abs(lag):3} deg {size:3} inside {inside:4}  skin {skin:4}")
+                if inside > INSIDE_LIMIT or skin > SKIN_LIMIT:
+                    errors.append(f"hem lagging a {name}, {size}: {inside} points inside the body, {skin} skin rays")
+        return errors
 
     def posed(self, o):
         e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -164,8 +217,9 @@ class Garment:
             o = bpy.data.objects.new("l", light)
             o.rotation_euler = [math.radians(a) for a in angle]
             sc.collection.objects.link(o)
+        hem = min(v.co.z for v in self.cloth.data.vertices)
         cam = bpy.data.cameras.new("c")
-        cam.type, cam.ortho_scale = "ORTHO", 1.35
+        cam.type, cam.ortho_scale = "ORTHO", 1.35 if hem > SKIRT else 1.45
         camera = sc.camera = bpy.data.objects.new("c", cam)
         sc.collection.objects.link(camera)
         shot = os.path.join(OUT, "_shot.png")
@@ -177,7 +231,7 @@ class Garment:
                 row = []
                 for view in ((0, -1, .05), (.75, -.75, .15), (1, 0, .02), (0, 1, .05)):
                     d = Vector(view).normalized()
-                    camera.location = Vector((0, 0, 1.27)) + d * 4
+                    camera.location = Vector((0, 0, 1.27 if hem > SKIRT else 1.18)) + d * 4
                     camera.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
                     sc.render.filepath = shot
                     bpy.ops.render.render(write_still=True)
@@ -223,6 +277,8 @@ def main():
                 errors.append(f"{pose} {s}: {inside} points inside the body (limit {INSIDE_LIMIT})")
             if skin > SKIN_LIMIT:
                 errors.append(f"{pose} {s}: skin shows over the cloth ({skin} rays, limit {SKIN_LIMIT})")
+        if min(v.co.z for v in g.cloth.data.vertices) < SKIRT:
+            errors += g.skirt_errors()
         g.render()
         print("CHECK renders in", OUT)
     if size > MAX_BYTES:

@@ -147,9 +147,9 @@ class Garment {
 
   /// Returns the `.glb` file in `web/tryon/` for a [garmentTemplate].
   ///
-  /// Unknown templates use `shirt.glb`. `blouse`, `dress` and `skirt` have no
-  /// model file yet, so the try-on page falls back to `shirt.glb` for them too.
-  /// Crop tops are women only, whatever the design's [genderTarget].
+  /// Unknown templates use `shirt.glb`. `blouse` and `skirt` have no model file
+  /// yet, so the try-on page falls back to `shirt.glb` for them too. Crop tops
+  /// and dresses are women only, whatever the design's [genderTarget].
   ///
   /// Keep in step with `modelFileNameFor` in `admin-dashboard/js/dashboard.js`.
   /// Models ship with the app, so no sign-in or role is needed to load one.
@@ -202,6 +202,10 @@ double? _sizeNumber(Object? value) =>
 /// The largest print size for every garment; also a database check on `designs`.
 const maxPrintScale = 2.0;
 
+/// Width of one fabric repeat at print size `1`, in centimetres. Keep in step
+/// with `FABRIC_TILE` in `web/tryon/index.html`.
+const fabricTileCm = 20;
+
 /// A 3D garment model option available in the designer studio.
 class GarmentModelOption {
   const GarmentModelOption({
@@ -211,6 +215,7 @@ class GarmentModelOption {
     required this.defaultCategory,
     this.womenOnly = false,
     this.smallLogos = false,
+    this.fabricPattern = false,
   });
 
   /// The value saved as `designs.garment_template`.
@@ -224,6 +229,11 @@ class GarmentModelOption {
 
   /// Allows prints small and far enough to the side for a chest logo.
   final bool smallLogos;
+
+  /// Can be covered in one repeating fabric image instead of front and back
+  /// artwork. The image is saved as both sides, and the front print size sets
+  /// the pattern size: see [fabricTileCm].
+  final bool fabricPattern;
 
   // The widest limits are also database checks on `designs`.
 
@@ -269,6 +279,15 @@ const availableGarmentModels = <GarmentModelOption>[
     description: 'Women’s cropped fit above the waist',
     defaultCategory: 'Crop Tops',
     womenOnly: true,
+  ),
+  GarmentModelOption(
+    template: 'dress',
+    label: 'Dress',
+    description: 'Women’s short-sleeve A-line, above the knee',
+    defaultCategory: 'Dresses',
+    womenOnly: true,
+    smallLogos: true,
+    fabricPattern: true,
   ),
 ];
 

@@ -14,8 +14,11 @@ const context = vm.createContext({
   THREE: { Vector4: class { constructor(x0, y0, x1, y1) { Object.assign(this, { x0, y0, x1, y1 }); } } },
 });
 vm.runInContext(`${cut('const GARMENTS = {', '\n};')}\n${cut('function fitRect(', '\n}')}
-this.GARMENTS = GARMENTS; this.fitRect = fitRect;`, context);
-const { GARMENTS, fitRect } = context;
+${cut('const FABRIC_TILE', ';')}
+${cut('function fabricTile(', '\n}')}
+this.GARMENTS = GARMENTS; this.fitRect = fitRect; this.fabricTile = fabricTile;`, context);
+const { GARMENTS, fitRect, fabricTile } = context;
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
 
 test('every default print lies inside its garment’s print zone', () => {
   for (const [name, { front, back, zone }] of Object.entries(GARMENTS)) {
@@ -54,4 +57,23 @@ test('a chest logo of at most 9 cm fits both sides of the polos and the hoodie',
 test('the hoodie’s front print stops above the pocket and below the cords', () => {
   const { zone } = GARMENTS['hoodie.glb'];
   assert.ok(zone.frontHem > 1.1181 && zone.frontTop < 1.3539); // pocket top and cord ends in hoodie.glb
+});
+
+test('fabric swatches repeat every 4 to 40 cm, undistorted', () => {
+  for (const [scale, metres] of [[.2, .04], [1, .2], [2, .4], [undefined, .2]]) {
+    const tile = fabricTile(scale, { width: 512, height: 512 });
+    near(tile.x, metres);
+    near(tile.y, metres);
+  }
+  const wide = fabricTile(1, { width: 800, height: 400 });
+  near(wide.y, wide.x / 2);
+});
+
+test('only garments with a second UV set use the fabric print', () => {
+  for (const [name, garment] of Object.entries(GARMENTS)) {
+    const glb = fs.readFileSync(new URL(`../web/tryon/${name}`, import.meta.url));
+    const { meshes } = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
+    const cloth = meshes.find((mesh) => mesh.name.startsWith('Shirt'));
+    assert.equal('TEXCOORD_1' in cloth.primitives[0].attributes, Boolean(garment.fabric), name);
+  }
 });

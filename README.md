@@ -4,7 +4,8 @@ ClosetX is a Flutter fashion app for local designers. Shoppers browse
 published designs, view them on a 3D garment, and try them on with their
 camera. They can also follow brands, message designers, ask questions and leave
 reviews. Designers create their brand and upload front and back artwork for a
-T-shirt, polo, button-down polo, hoodie or women's crop top. There is no
+T-shirt, polo, button-down polo, hoodie, women's crop top or women's dress.
+A dress can also be covered in one repeating fabric pattern. There is no
 checkout: the Fitting List is for saving and asking about designs.
 
 > **AI agents:** start with `AGENT-GUIDE.md` for a repo map, commands, and
@@ -411,8 +412,8 @@ that, run once with the service role key in the environment only:
 the web and in a WebView on Android:
 
 - **three.js** loads the rigged garment for the design: `shirt.glb`, `polo.glb`,
-  `button_down_polo.glb`, `hoodie.glb` or `crop_top_women.glb` (crop tops are
-  women only). `Garment.modelFileNameFor` picks the file, and a model that fails
+  `button_down_polo.glb`, `hoodie.glb`, `crop_top_women.glb` or `dress.glb` (crop
+  tops and dresses are women only). `Garment.modelFileNameFor` picks the file, and a model that fails
   to load falls back to `shirt.glb`. Each has a garment mesh such as `Shirt_Blank`
   (baked normal and AO maps, shape keys `ChestWide`, `WaistWide`, `SleeveWide`,
   `Longer`) and an invisible `Body_Occluder` mannequin on the rig `Hips`,
@@ -420,7 +421,8 @@ the web and in a WebView on Android:
   `Hem.F/B/L/R`. Front and back artwork is projected onto the chest and
   back in the rest pose, so prints follow the cloth. It is cut off at each
   model's `zone` in `GARMENTS`, so it never reaches the collar, sleeves or hem.
-  All-over patterns are not cut off.
+  All-over patterns are not cut off. On a dress, the pattern follows a second UV
+  set that lays each panel flat, and the garment colour dyes it.
   Transparent parts of uploaded artwork continue to show the shirt colour.
 - **MediaPipe Pose Landmarker** (`@mediapipe/tasks-vision`) tracks the body.
   Its 3D world landmarks are retargeted onto the rig: hips and chest turn and
@@ -441,7 +443,7 @@ The page reads these from its query string:
 | `color` | garment colour, `#RRGGBB` |
 | `size` | `S`, `M` (default), `L` or `XL` |
 | `patternMode` | `chest_graphic` (default), `all_over_pattern` or `solid` (no artwork) |
-| `frontScale`, `frontOffsetX`, `frontOffsetY` (and `back…`) | print size and position |
+| `frontScale`, `frontOffsetX`, `frontOffsetY` (and `back…`) | print size and position; on a patterned dress, `frontScale` 1 is a 20 cm repeat |
 | `autoRotate` | `false` stops the 3D view turning |
 | `view` | `back` opens the 3D view on the back |
 
@@ -462,6 +464,13 @@ automatically matched to the most common visible artwork colour across the
 front and back designs; designers can reapply this match or choose a colour
 manually. Designers can adjust each side's size and horizontal/vertical
 position before submitting.
+
+For a dress, the designer picks **Fabric pattern** or **Front and back
+graphics**. A fabric pattern is one image, best square and seamless, repeated
+every 4 to 40 cm. White keeps its own colours and any other tint dyes it. It is
+saved in the existing columns: the same image as front and back,
+`pattern_mode` `all_over_pattern`, and the pattern size as the print scale. Use
+only fabric images you have the right to use.
 
 The 3D viewer and camera try-on are available in the web build and on Android.
 Android serves the bundled viewer from a local loopback address so WebView can

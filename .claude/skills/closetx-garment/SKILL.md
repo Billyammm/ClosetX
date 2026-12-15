@@ -29,7 +29,8 @@ Never change the 16 bones, the `Body_Occluder`, the shape keys or the print boxe
 - **`Body_Occluder` mesh:** the invisible body. In camera mode it hides any cloth inside it, so cloth that sinks in shows the wearer's real body.
 - **Shape keys** on the garment: `ChestWide`, `WaistWide`, `SleeveWide`, `Longer`. The body has the first three. A garment without them stays small while the body grows.
 - **Garment mesh name starting with `Shirt`.** Its normal and AO textures are used; its colour is replaced.
-- **Rest pose in metres, at the shirt's position.** Artwork is projected from rest positions, not UVs. UVs only carry the wrinkle textures.
+- **Rest pose in metres, at the shirt's position.** Artwork is projected from rest positions, not UVs. The first UV set only carries the wrinkle textures.
+- **For fabric patterns, a second UV set in metres** with every panel laid flat, plus `fabric: true` in `GARMENTS`. The page repeats one swatch over it and dyes it with the garment colour. Only `dress.glb` has one.
 
 ## Commands
 
@@ -49,11 +50,14 @@ node $K/preview_tryon.mjs crop_top_women.glb "$OUT" "$OUT/crop_top_women.glb"
 "$BL" -b --factory-startup --python-exit-code 1 --python $K/make_template.py -- web/tryon/shirt.glb blender/closetx_garment_template.blend
 # Woman mannequin (writes .glb and .blend)
 "$BL" -b --factory-startup --disable-autoexec --python-exit-code 1 --python $K/build_mannequin.py -- "$OUT/human_base_meshes_bundle.blend" blender/woman_mannequin
+# Women's dress (reads blender/woman_mannequin.glb)
+"$BL" -b --factory-startup --python-exit-code 1 --python $K/build_dress.py -- web/tryon/shirt.glb "$OUT/dress.glb"
 # Women's crop top (reads blender/woman_mannequin.glb). The first file is only a step on the way.
 "$BL" -b --factory-startup --python-exit-code 1 --python $K/build_crop_top.py -- web/tryon/shirt.glb "$OUT/crop_top_step.glb"
 "$BL" -b --factory-startup --python-exit-code 1 --python $K/build_crop_top_women.py -- "$OUT/crop_top_step.glb" "$OUT/crop_top_women.glb"
 ```
 
+- `build_dress.py` fits the whole shirt to the mannequin through `build_crop_top_women.py`, then draws the cloth below the waist into a flared skirt. Use it as the example for anything longer than the hips: near the hem the weights move from `Hips` to the `Hem` bones, which the page smooths. It also writes the `Pattern` UV set.
 - `fit.py` holds the shared fixes: skin clearance, texture repair, lining UVs, export.
 - `blender/closetx_garment_template.blend` holds only `ShirtRig`, `Body_Occluder` and `Shirt_Blank`. Start manual modelling there. `*.blend` files are never committed (they store local paths); rebuild this one with `make_template.py`.
 - `build_hoodie.py` drops the lining, gathers the body into a waistband and grows the sleeves to the wrists. Use it as the example for long sleeves: past the elbow, weights come from the arm bones (`on_arm()`).
@@ -81,7 +85,7 @@ node $K/preview_tryon.mjs crop_top_women.glb "$OUT" "$OUT/crop_top_women.glb"
 8. **Show the user the renders** and ask them to test the live camera; these scripts cannot.
 9. **Update `HANDOFF.md`.** Commit the GLB and `index.html` together, and only when asked. One without the other makes artwork disappear for shoppers and guests.
 
-A new file name also needs entries in `validModels` and `GARMENTS` (`index.html`), `Garment.modelFileNameFor` (`lib/models/garment.dart`), and `modelFileNameFor` (`admin-dashboard/js/dashboard.js`). For designers to pick it, add it to `availableGarmentModels` (`garment.dart`) and to the `garment_template` check in a migration. Also run `node --test test/*.mjs`.
+A new file name also needs entries in `validModels` and `GARMENTS` (`index.html`), `Garment.modelFileNameFor` (`lib/models/garment.dart`), and `modelFileNameFor` (`admin-dashboard/js/dashboard.js`). For designers to pick it, add it to `availableGarmentModels` (`garment.dart`; `fabricPattern: true` offers the fabric upload) and to the `garment_template` check in a migration. Also run `node --test test/*.mjs`.
 
 ## What the check means
 
@@ -90,6 +94,8 @@ A new file name also needs entries in `validModels` and `GARMENTS` (`index.html`
 - bones, body, shape keys or the mesh name are wrong, or the file is over 2 MB;
 - any lower-torso cloth is inside the body, in any pose;
 - more than 5 cloth points are inside the body, in any pose except arms down.
+
+A hem below 0.80 m gets two more checks: it may move at most 4 mm (RMS) for each degree of tracking noise at the hips, and must stay clear of the body while the hem bones lag behind a lean, tilt or turn. The 4 mm is a chosen limit; the live camera decides.
 
 It also fails when skin visibly covers the cloth from any of 16 directions in any pose (`skin`, limit 20; a few stray rays at the collar edge are normal).
 

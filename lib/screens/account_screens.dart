@@ -1436,13 +1436,24 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   double _draftOffsetY = 0;
   bool _isUploading = false;
 
+  /// On garments that allow it, cover the cloth in [_swatch] instead of
+  /// printing front and back artwork.
+  bool _useFabric = true;
+  DesignImage? _swatch;
+  String? _swatchPreviewUrl;
+  double _swatchScale = 1;
+
+  /// The garment colour of the mode that is not shown. In fabric mode the
+  /// colour dyes the swatch, so the two must not overwrite each other.
+  String _otherColor = _shirtColors.keys.first;
+
   @override
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
     _priceController.dispose();
     _shirtColorController.dispose();
-    for (final url in [_frontPreviewUrl, _backPreviewUrl]) {
+    for (final url in [_frontPreviewUrl, _backPreviewUrl, _swatchPreviewUrl]) {
       if (url != null) revokePreviewUrl(url);
     }
     super.dispose();
@@ -1481,6 +1492,17 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       } else {
         _backLooksLikeMockup = looksLikeShirt;
       }
+    });
+  }
+
+  Future<void> _pickSwatch() async {
+    final image = await _pickImage(context, _picker);
+    if (image == null || !mounted) return;
+    final previewUrl = createPreviewUrl(image.bytes, image.mimeType);
+    setState(() {
+      if (_swatchPreviewUrl != null) revokePreviewUrl(_swatchPreviewUrl!);
+      _swatch = image;
+      _swatchPreviewUrl = previewUrl;
     });
   }
 
@@ -1543,6 +1565,10 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   }
 
   void _resetAdjustment() {
+    if (_fabricMode) {
+      setState(() => _swatchScale = 1);
+      return;
+    }
     setState(() => _loadAdjustmentDraft(const PrintFitAdjustment()));
   }
 
@@ -1552,22 +1578,50 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
     offsetY: _draftOffsetY,
   );
 
-  PrintFitAdjustment get _previewFrontAdjustment =>
-      _adjustedSide == 'front' ? _draftAdjustment : _frontAdjustment;
+  PrintFitAdjustment get _previewFrontAdjustment => _fabricMode
+      ? PrintFitAdjustment(scale: _swatchScale)
+      : _adjustedSide == 'front'
+      ? _draftAdjustment
+      : _frontAdjustment;
 
-  PrintFitAdjustment get _previewBackAdjustment =>
-      _adjustedSide == 'back' ? _draftAdjustment : _backAdjustment;
+  PrintFitAdjustment get _previewBackAdjustment => _fabricMode
+      ? PrintFitAdjustment(scale: _swatchScale)
+      : _adjustedSide == 'back'
+      ? _draftAdjustment
+      : _backAdjustment;
 
   bool get _womenOnly => garmentModelForTemplate(_garmentTemplate).womenOnly;
 
   /// Women-only garments override the designer's pick without losing it.
   String get _effectiveGender => _womenOnly ? 'women' : _genderTarget;
 
+  bool get _canUseFabric =>
+      garmentModelForTemplate(_garmentTemplate).fabricPattern;
+
+  bool get _fabricMode => _canUseFabric && _useFabric;
+
+  /// The switch above the artwork replaces the Pattern mode menu.
+  String get _effectivePatternMode => switch ((_canUseFabric, _useFabric)) {
+    (false, _) => _patternMode,
+    (true, true) => 'all_over_pattern',
+    (true, false) => 'chest_graphic',
+  };
+
+  /// Applies [change], then shows the colour of the mode it ends in.
+  void _changeMode(VoidCallback change) {
+    final wasFabric = _fabricMode;
+    setState(change);
+    if (wasFabric == _fabricMode) return;
+    final shown = _otherColor;
+    _otherColor = _shirtColor;
+    _setShirtColor(shown);
+  }
+
   void _selectGarmentTemplate(String template) {
     final previousModel = garmentModelForTemplate(_garmentTemplate);
     final nextModel = garmentModelForTemplate(template);
     if (nextModel.template == _garmentTemplate) return;
-    setState(() {
+    _changeMode(() {
       _garmentTemplate = nextModel.template;
       if (_category == previousModel.defaultCategory) {
         _category = nextModel.defaultCategory;
@@ -1728,69 +1782,78 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
     if (color != null && mounted) _setShirtColor(_colorToHex(color));
   }
 
-  Widget _buildFitPreview() => Container(
-    color: Theme.of(context).scaffoldBackgroundColor,
-    padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-    child: Column(
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Artwork fit',
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
+  Widget _buildFitPreview() {
+    // A swatch covers the whole garment, so the page needs it only once.
+    final (front, frontUrl) = _fabricMode
+        ? (_swatch, _swatchPreviewUrl)
+        : (_front, _frontPreviewUrl);
+    final (back, backUrl) = _fabricMode
+        ? (null, null)
+        : (_back, _backPreviewUrl);
+    return Container(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _fabricMode ? 'Fabric fit' : 'Artwork fit',
+                  style: const TextStyle(
+                    color: ink,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-            TextButton(
-              onPressed: _resetAdjustment,
-              child: const Text('Reset all'),
-            ),
-          ],
-        ),
-        // The web iframe swallows drags: leave room beside and below it.
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 20),
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
-          child: SizedBox(
-            height: (MediaQuery.sizeOf(context).height * 0.4).clamp(
-              220.0,
-              340.0,
-            ),
-            child: TryOnView(
-              src: tryOnPageUrl(
-                mode: TryOnMode.viewer3d,
-                autoRotate: false,
-                modelFileName: Garment.modelFileNameFor(_garmentTemplate),
-                patternMode: _patternMode,
-                frontImageUrl:
-                    _frontPreviewUrl ??
-                    (_front == null
-                        ? null
-                        : '/tryon/preview/front.${_front!.extension}'),
-                backImageUrl:
-                    _backPreviewUrl ??
-                    (_back == null
-                        ? null
-                        : '/tryon/preview/back.${_back!.extension}'),
+              TextButton(
+                onPressed: _resetAdjustment,
+                child: const Text('Reset all'),
               ),
-              shirtColorHex: _shirtColor,
-              frontAdjustment: _previewFrontAdjustment,
-              backAdjustment: _previewBackAdjustment,
-              frontArtworkBytes: _front?.bytes,
-              frontArtworkMimeType: _front?.mimeType,
-              backArtworkBytes: _back?.bytes,
-              backArtworkMimeType: _back?.mimeType,
+            ],
+          ),
+          // The web iframe swallows drags: leave room beside and below it.
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 20),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
+            child: SizedBox(
+              height: (MediaQuery.sizeOf(context).height * 0.4).clamp(
+                220.0,
+                340.0,
+              ),
+              child: TryOnView(
+                src: tryOnPageUrl(
+                  mode: TryOnMode.viewer3d,
+                  autoRotate: false,
+                  modelFileName: Garment.modelFileNameFor(_garmentTemplate),
+                  patternMode: _effectivePatternMode,
+                  frontImageUrl:
+                      frontUrl ??
+                      (front == null
+                          ? null
+                          : '/tryon/preview/front.${front.extension}'),
+                  backImageUrl:
+                      backUrl ??
+                      (back == null
+                          ? null
+                          : '/tryon/preview/back.${back.extension}'),
+                ),
+                shirtColorHex: _shirtColor,
+                frontAdjustment: _previewFrontAdjustment,
+                backAdjustment: _previewBackAdjustment,
+                frontArtworkBytes: front?.bytes,
+                frontArtworkMimeType: front?.mimeType,
+                backArtworkBytes: back?.bytes,
+                backArtworkMimeType: back?.mimeType,
+              ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1921,41 +1984,82 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                  if (_canUseFabric) ...[
+                    const SizedBox(height: 10),
+                    SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: true,
+                          label: Text('Fabric pattern'),
+                        ),
+                        ButtonSegment(
+                          value: false,
+                          label: Text('Front and back graphics'),
+                        ),
+                      ],
+                      selected: {_useFabric},
+                      onSelectionChanged: (selection) =>
+                          _changeMode(() => _useFabric = selection.first),
+                    ),
+                  ],
                   const SizedBox(height: 4),
-                  const Text(
-                    'Upload a transparent PNG of the graphic only, not a T-shirt mockup. Drawn seams and hems would print on the 3D garment.',
-                    style: TextStyle(color: muted, fontSize: 12, height: 1.45),
+                  Text(
+                    _fabricMode
+                        ? 'Upload one square image of the fabric. It repeats over the whole garment, so a seamless pattern looks best.'
+                        : 'Upload a transparent PNG of the graphic only, not a T-shirt mockup. Drawn seams and hems would print on the 3D garment.',
+                    style: const TextStyle(
+                      color: muted,
+                      fontSize: 12,
+                      height: 1.45,
+                    ),
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
+                  if (_fabricMode)
+                    Center(
+                      child: SizedBox(
+                        width: 200,
                         child: _ArtworkPicker(
-                          label: 'Front',
-                          image: _front,
-                          onTap: () => _pick(front: true),
+                          label: 'Fabric',
+                          image: _swatch,
+                          height: 200,
+                          cover: true,
+                          onTap: _pickSwatch,
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _ArtworkPicker(
-                          label: 'Back',
-                          image: _back,
-                          onTap: () => _pick(front: false),
+                    )
+                  else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _ArtworkPicker(
+                            label: 'Front',
+                            image: _front,
+                            onTap: () => _pick(front: true),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  for (final (label, front, image, looksLikeShirt) in [
-                    ('front', true, _front, _frontLooksLikeMockup),
-                    ('back', false, _back, _backLooksLikeMockup),
-                  ])
-                    if (image != null)
-                      _ArtworkBackgroundTools(
-                        label: label,
-                        looksLikeMockup: looksLikeShirt,
-                        onRemove: () => _removeArtworkBackground(front: front),
-                      ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _ArtworkPicker(
+                            label: 'Back',
+                            image: _back,
+                            onTap: () => _pick(front: false),
+                          ),
+                        ),
+                      ],
+                    ),
+                    for (final (label, front, image, looksLikeShirt) in [
+                      ('front', true, _front, _frontLooksLikeMockup),
+                      ('back', false, _back, _backLooksLikeMockup),
+                    ])
+                      if (image != null)
+                        _ArtworkBackgroundTools(
+                          label: label,
+                          looksLikeMockup: looksLikeShirt,
+                          onRemove: () =>
+                              _removeArtworkBackground(front: front),
+                        ),
+                  ],
                 ],
               ),
             ),
@@ -1971,7 +2075,24 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   sliver: SliverList.list(
                     children: [
-                      if (isTryOnSupported) ...[
+                      if (_fabricMode)
+                        _ArtworkFitSlider(
+                          label: 'Pattern size',
+                          value: _swatchScale,
+                          resetValue: 1,
+                          min: selectedModel.minPrintScale,
+                          max: maxPrintScale,
+                          // One step per centimetre.
+                          divisions:
+                              ((maxPrintScale - selectedModel.minPrintScale) *
+                                      fabricTileCm)
+                                  .round(),
+                          valueLabel:
+                              '${(_swatchScale * fabricTileCm).round()} cm',
+                          onChanged: (value) =>
+                              setState(() => _swatchScale = value),
+                        )
+                      else if (isTryOnSupported) ...[
                         const Text(
                           'Artwork prints on the chest and back. Anything that reaches the collar, hood, pocket, sleeves or hem is cut off. The 3D preview updates as you move the sliders.',
                           style: TextStyle(
@@ -2044,9 +2165,9 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                         ),
                       ],
                       const SizedBox(height: 18),
-                      const Text(
-                        'Garment colour',
-                        style: TextStyle(
+                      Text(
+                        _fabricMode ? 'Fabric tint' : 'Garment colour',
+                        style: const TextStyle(
                           color: ink,
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -2082,14 +2203,15 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                             ),
                         ],
                       ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: _matchShirtColorToArtwork,
-                          icon: const Icon(Icons.auto_awesome_rounded),
-                          label: const Text('Match colour to artwork'),
+                      if (!_fabricMode)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: _matchShirtColorToArtwork,
+                            icon: const Icon(Icons.auto_awesome_rounded),
+                            label: const Text('Match colour to artwork'),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -2137,9 +2259,11 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                     ],
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'The garment colour follows the artwork automatically. Transparent pixels are ignored; a custom colour can be selected.',
-                    style: TextStyle(color: muted, fontSize: 11),
+                  Text(
+                    _fabricMode
+                        ? 'White keeps the fabric’s own colours. Any other colour dyes it.'
+                        : 'The garment colour follows the artwork automatically. Transparent pixels are ignored; a custom colour can be selected.',
+                    style: const TextStyle(color: muted, fontSize: 11),
                   ),
                   const SizedBox(height: 22),
                   TextFormField(
@@ -2209,29 +2333,31 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                           ),
                   ),
                   const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: _patternMode,
-                    decoration: const InputDecoration(
-                      labelText: 'Pattern mode',
+                  if (!_canUseFabric) ...[
+                    DropdownButtonFormField<String>(
+                      initialValue: _patternMode,
+                      decoration: const InputDecoration(
+                        labelText: 'Pattern mode',
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'chest_graphic',
+                          child: Text('Chest graphic'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'all_over_pattern',
+                          child: Text('All-over pattern'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'solid',
+                          child: Text('Solid fabric'),
+                        ),
+                      ],
+                      onChanged: (value) =>
+                          setState(() => _patternMode = value ?? _patternMode),
                     ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'chest_graphic',
-                        child: Text('Chest graphic'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'all_over_pattern',
-                        child: Text('All-over pattern'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'solid',
-                        child: Text('Solid fabric'),
-                      ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _patternMode = value ?? _patternMode),
-                  ),
-                  const SizedBox(height: 14),
+                    const SizedBox(height: 14),
+                  ],
                   DropdownButtonFormField<String>(
                     initialValue: _fitCut,
                     decoration: const InputDecoration(labelText: 'Fit cut'),
@@ -2338,13 +2464,20 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
 
   Future<void> _submit() async {
     final formValid = _formKey.currentState!.validate();
-    final thumbnail = _thumbnail, front = _front, back = _back;
+    final thumbnail = _thumbnail;
+    final front = _fabricMode ? _swatch : _front;
+    final back = _fabricMode ? _swatch : _back;
     if (thumbnail == null) {
       _showMessage(context, 'Add a product photo for the shop thumbnail.');
       return;
     }
     if (front == null || back == null) {
-      _showMessage(context, 'Add both the front and back artwork.');
+      _showMessage(
+        context,
+        _fabricMode
+            ? 'Add an image of the fabric.'
+            : 'Add both the front and back artwork.',
+      );
       return;
     }
     if (!formValid) return;
@@ -2374,7 +2507,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
           backPrintAdjustment: _previewBackAdjustment,
           genderTarget: _effectiveGender,
           garmentTemplate: _garmentTemplate,
-          patternMode: _patternMode,
+          patternMode: _effectivePatternMode,
           fitCut: _fitCut,
           impactTag: _impactTag,
           isMadeToOrder: _isMadeToOrder,
@@ -2465,12 +2598,12 @@ class _SizeChartBuilderState extends State<_SizeChartBuilder> {
       ),
     },
     'Dresses': {
-      'XS': GarmentSizeSpec(chest: 84, waist: 68, hips: 92, length: 105),
-      'S': GarmentSizeSpec(chest: 90, waist: 74, hips: 98, length: 108),
-      'M': GarmentSizeSpec(chest: 96, waist: 80, hips: 104, length: 111),
-      'L': GarmentSizeSpec(chest: 102, waist: 86, hips: 110, length: 114),
-      'XL': GarmentSizeSpec(chest: 108, waist: 92, hips: 116, length: 117),
-      'XXL': GarmentSizeSpec(chest: 114, waist: 98, hips: 122, length: 120),
+      'XS': GarmentSizeSpec(chest: 84, waist: 68, hips: 92, length: 88),
+      'S': GarmentSizeSpec(chest: 90, waist: 74, hips: 98, length: 90),
+      'M': GarmentSizeSpec(chest: 96, waist: 80, hips: 104, length: 92),
+      'L': GarmentSizeSpec(chest: 102, waist: 86, hips: 110, length: 94),
+      'XL': GarmentSizeSpec(chest: 108, waist: 92, hips: 116, length: 96),
+      'XXL': GarmentSizeSpec(chest: 114, waist: 98, hips: 122, length: 98),
     },
     'Skirts & Bottoms': {
       'XS': GarmentSizeSpec(waist: 68, hips: 92, length: 42),

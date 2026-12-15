@@ -113,7 +113,19 @@ const GARMENTS = {
     mannequin: true,
     zoomOut: 1.1,
   },
+  // Women only. fabric: its second UV set lays every panel flat in metres, so an
+  // all-over pattern is one repeating swatch (the front image), dyed by the colour.
+  'dress.glb': {
+    front: { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
+    back:  { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
+    zone: { x: 0.13, hem: 0.65, frontTop: 1.41, backTop: 1.45 },
+    viewY: 1.18,
+    mannequin: true,
+    fabric: true,
+    zoomOut: 1.4,
+  },
 };
+const FABRIC_TILE = 0.2; // metres across one swatch at 100% pattern size
 let activeGarment = GARMENTS['shirt.glb'];
 const DEFAULT_UNMATCHED_COLOR = '#F2F2F2'; // Legacy database default for an unmatched design.
 
@@ -234,6 +246,8 @@ const printUniforms = {
   uFrontZone: { value: new THREE.Vector4(0, 0, 1, 1) },
   uBackZone: { value: new THREE.Vector4(0, 0, 1, 1) },
   uFrontPlacket: { value: new THREE.Vector2(0, 9) },
+  uFabric: { value: 0 },
+  uFabricTile: { value: new THREE.Vector2(1, 1) },
 };
 
 // Both sides are drawn so gaps (armpits, sleeve openings) show fabric rather
@@ -245,8 +259,8 @@ const shirtMaterial = new THREE.MeshStandardMaterial({
 shirtMaterial.onBeforeCompile = (shader) => {
   Object.assign(shader.uniforms, printUniforms);
   shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRestPos;\nvarying float vRestOut;\nuniform float uPrintOnSize;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRestPos = position;\nvRestOut = normal.z;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRestPos;\nvarying float vRestOut;\nattribute vec2 fabricUv;\nvarying vec2 vFabricUv;\nuniform float uPrintOnSize;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRestPos = position;\nvRestOut = normal.z;\nvFabricUv = fabricUv;')
       // Women's cut widens a lot between sizes: place the print on the sized cloth
       // (the boxes are measured at size M) so artwork isn't stretched with it.
       .replace('#include <morphtarget_vertex>',
@@ -265,6 +279,9 @@ uniform vec4 uBackRect;
 uniform vec4 uFrontZone;
 uniform vec4 uBackZone;
 uniform vec2 uFrontPlacket;
+varying vec2 vFabricUv;
+uniform float uFabric;
+uniform vec2 uFabricTile;
 vec4 closetxPrint(sampler2D tex, vec4 rect, vec4 zone, float u) {
   if (any(lessThan(vRestPos.xy, zone.xy)) || any(greaterThan(vRestPos.xy, zone.zw))) return vec4(0.0);
   float v = (vRestPos.y - rect.y) / (rect.w - rect.y);
@@ -286,6 +303,12 @@ if (gl_FrontFacing) {
       printColor = closetxPrint(uFront, uFrontRect, uFrontZone, (vRestPos.x - uFrontRect.x) / (uFrontRect.z - uFrontRect.x));
     } else if (uHasBack > 0.5 && vRestPos.z < 0.02) {
       printColor = closetxPrint(uBack, uBackRect, uBackZone, (uBackRect.z - vRestPos.x) / (uBackRect.z - uBackRect.x));
+    }
+  } else if (uPatternMode < 1.5 && uFabric > 0.5) {
+    // White cloth shows the swatch's own colours; any other colour dyes it.
+    if (uHasFront > 0.5) {
+      printColor = texture2D(uFront, vec2(vFabricUv.x, -vFabricUv.y) / uFabricTile);
+      printColor.rgb *= diffuseColor.rgb;
     }
   } else if (uPatternMode < 1.5) {
     // Image rows run top to bottom, so v goes down as y goes up.
@@ -319,6 +342,12 @@ function fitRect(box, adjustment = {}) {
   );
 }
 
+// Size of one fabric swatch on the cloth, in metres. Keeps the image's proportions.
+function fabricTile(scale, image) {
+  const width = FABRIC_TILE * (Number.isFinite(scale) ? scale : 1);
+  return { x: width, y: width * image.height / image.width };
+}
+
 const textureLoader = new THREE.TextureLoader();
 textureLoader.setCrossOrigin('anonymous');
 const printTextures = {
@@ -332,6 +361,16 @@ function applyPrintTexture(side, state, texture, adjustment) {
   const rectKey = side === 'front' ? 'uFrontRect' : 'uBackRect';
   const hasKey = side === 'front' ? 'uHasFront' : 'uHasBack';
   printUniforms[rectKey].value = fitRect(box, adjustment);
+  const repeats = Boolean(activeGarment.fabric) && printUniforms.uPatternMode.value === 1;
+  if (side === 'front' && repeats) {
+    const { x, y } = fabricTile(adjustment?.scale, texture.image);
+    printUniforms.uFabricTile.value.set(x, y);
+  }
+  const wrap = repeats ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  if (texture.wrapS !== wrap) {
+    texture.wrapS = texture.wrapT = wrap;
+    texture.needsUpdate = true;
+  }
   printUniforms[textureKey].value = texture;
   printUniforms[hasKey].value = 1;
 }
@@ -675,6 +714,9 @@ function loadGarmentModel(fileName) {
   printUniforms.uFrontZone.value.set(-x, frontHem, x, frontTop);
   printUniforms.uBackZone.value.set(-x, hem, x, backTop);
   printUniforms.uFrontPlacket.value.set(placket.x, placket.y);
+  const fabricUv = activeGarment.fabric && shirt.geometry.attributes.uv1;
+  if (fabricUv) shirt.geometry.setAttribute('fabricUv', fabricUv);
+  printUniforms.uFabric.value = fabricUv ? 1 : 0;
   for (const mesh of meshes) {
     mesh.frustumCulled = false;
     if (mesh === shirt) {

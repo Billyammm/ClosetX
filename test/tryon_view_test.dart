@@ -201,6 +201,7 @@ void main() {
         ('polo', 'men', 'polo.glb'),
         ('button_down_polo', 'unisex', 'button_down_polo.glb'),
         ('hoodie', 'women', 'hoodie.glb'),
+        ('dress', 'women', 'dress.glb'),
       ]) {
         final uri = Uri.parse(tryOnPageUrlFor(design(template, gender), mode));
         expect(
@@ -210,6 +211,11 @@ void main() {
         );
       }
     }
+  });
+
+  test('the form and the page agree on the fabric repeat', () {
+    final page = File('web/tryon/index.html').readAsStringSync();
+    expect(page, contains('const FABRIC_TILE = ${fabricTileCm / 100};'));
   });
 
   test('every model the app can open is bundled and known to the page', () {
