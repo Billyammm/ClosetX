@@ -23,7 +23,6 @@ POSES = {"rest": None, "out": (1, 0, 0), "raised": (.6, 0, .8), "overhead": (.2,
 BENT = {"elbows": ((.35, 0, -.94), (.05, -.95, .30)), "elbows up": ((1, 0, 0), (.05, -.10, 1))}  # upper arm, forearm; long sleeves only
 
 SKIRT = .80  # a hem below this hangs free of the body and gets the sway check
-HEM_LAG = .25  # share of the turn the hem bones catch up per tracked frame; current.slerp in index.html
 JITTER_LIMIT = 4  # mm of hem movement (RMS) for 1 degree of tracking noise at the hips
 SWING = {"lean": ((1, 0, 0), 8), "lean back": ((1, 0, 0), -8), "tilt": ((0, 1, 0), 8), "turn": ((0, 0, 1), 15)}
 
@@ -38,6 +37,14 @@ def read_sizes():
         offset = re.search(rf"\b{size}" + values, page).groups()
         sizes[size] = [max(0, min(1, b + float(o))) for b, o in zip(base, offset)]
     return sizes
+
+
+def read_hem_follow(garment):
+    """Share of the turn the hem bones catch up per tracked frame: the garment's own hemFollow, or HEM_FOLLOW."""
+    page = open(os.path.join(TRYON, "index.html"), encoding="utf-8").read()
+    entry = re.search(rf"'{re.escape(garment)}': \{{(.*?)\n  \}}", page, re.S)
+    own = entry and re.search(r"hemFollow: ([\d.]+)", entry[1])
+    return float((own or re.search(r"const HEM_FOLLOW = ([\d.]+)", page))[1])
 
 
 SIZES = read_sizes()
@@ -107,8 +114,8 @@ class Garment:
             # Movement for 1 degree at the hips alone and at the hem bones alone; they add up.
             by_hips, by_hem = moved(1, 0)[low] - rest[low], moved(0, 1)[low] - rest[low]
             stiff = np.linalg.norm(by_hips + by_hem, axis=1).mean() * 1000
-            # Random noise on each tracked frame, with the hem bones following it through HEM_LAG.
-            a = HEM_LAG
+            # Random noise on each tracked frame, with the hem bones following it through HEM_FOLLOW.
+            a = read_hem_follow(os.path.basename(GARMENT))
             square = (by_hips ** 2 + a / (2 - a) * by_hem ** 2 + 2 * a * by_hips * by_hem).sum(1)
             jitter = np.sqrt(square).mean() * 1000
             print(f"CHECK hem jitter per degree, {axis_name:5} {jitter:4.1f} mm  (following the hips only: {stiff:.1f} mm)")
@@ -191,8 +198,9 @@ class Garment:
                 whole = BVHTree.FromPolygons(points, faces)
                 # Arms resting on the sides are normal, so the torso rule ignores them.
                 trunk = BVHTree.FromPolygons(points, [f for f in faces if all(body_arm[i] < .5 for i in f)])
-                result[pose, size] = (sum(distance(whole, p) < -.0005 for p in cloth),
-                                      min(distance(trunk, cloth[i]) for i in torso) * 1000,
+                floor = min(p.z for p in points)  # below the mannequin's flat end there is no body to touch
+                result[pose, size] = (sum(distance(whole, p) < -.0005 for p in cloth if p.z >= floor),
+                                      min(distance(trunk, cloth[i]) for i in torso if cloth[i].z >= floor) * 1000,
                                       self.skin_showing())
         return result
 
@@ -219,7 +227,8 @@ class Garment:
             sc.collection.objects.link(o)
         hem = min(v.co.z for v in self.cloth.data.vertices)
         cam = bpy.data.cameras.new("c")
-        cam.type, cam.ortho_scale = "ORTHO", 1.35 if hem > SKIRT else 1.45
+        height, frame = (1.27, 1.35) if hem > SKIRT else (1.18, 1.45) if hem > .4 else (.89, 1.9)
+        cam.type, cam.ortho_scale = "ORTHO", frame
         camera = sc.camera = bpy.data.objects.new("c", cam)
         sc.collection.objects.link(camera)
         shot = os.path.join(OUT, "_shot.png")
@@ -231,7 +240,7 @@ class Garment:
                 row = []
                 for view in ((0, -1, .05), (.75, -.75, .15), (1, 0, .02), (0, 1, .05)):
                     d = Vector(view).normalized()
-                    camera.location = Vector((0, 0, 1.27 if hem > SKIRT else 1.18)) + d * 4
+                    camera.location = Vector((0, 0, height)) + d * 4
                     camera.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
                     sc.render.filepath = shot
                     bpy.ops.render.render(write_still=True)

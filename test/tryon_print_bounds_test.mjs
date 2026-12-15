@@ -73,9 +73,24 @@ test('fabric swatches repeat every 4 to 40 cm, undistorted', () => {
   near(wide.y, wide.x / 2);
 });
 
-test('both dresses use the fabric print', () => {
+test('the dresses and gowns use the fabric print', () => {
   const fabric = Object.keys(GARMENTS).filter((name) => GARMENTS[name].fabric);
-  assert.deepEqual(fabric, ['dress.glb', 'dress_sleeveless.glb']);
+  assert.deepEqual(fabric, ['dress.glb', 'dress_sleeveless.glb', 'gown_slim.glb', 'gown_flared.glb']);
+});
+
+test('gowns print like the dress and only their hems follow slowly', () => {
+  for (const name of ['gown_slim.glb', 'gown_flared.glb']) {
+    const { front, back, zone, hemFollow } = GARMENTS[name];
+    const dress = GARMENTS['dress_sleeveless.glb'];
+    assert.deepEqual({ front, back, zone: { ...zone, hem: 0 } },
+      { front: dress.front, back: dress.back, zone: { ...dress.zone, hem: 0 } });
+    assert.equal(hemFollow, 0.07);
+    assert.match(page, new RegExp(`validModels = new Set\\(\\[[^\\]]*'${name}'`));
+  }
+  const slow = Object.keys(GARMENTS).filter((name) => 'hemFollow' in GARMENTS[name]);
+  assert.deepEqual(slow, ['gown_slim.glb', 'gown_flared.glb']);
+  assert.match(page, /const HEM_FOLLOW = 0\.25;/); // every other garment
+  assert.match(page, /current\.slerp\(target, activeGarment\.hemFollow \?\? HEM_FOLLOW\)/);
 });
 
 test('only garments with a second UV set use the fabric print', () => {
@@ -87,7 +102,7 @@ test('only garments with a second UV set use the fabric print', () => {
   }
 });
 
-test('fabric prints right-side up on both dresses, front and back', () => {
+test('fabric prints right-side up on every dress and gown, front and back', () => {
   assert.match(page, /texture2D\(uFront, vFabricUv \/ uFabricTile\)/); // no flip in the shader
   assert.match(page, /texture\.flipY = false/); // so image rows run top to bottom, as v must
   for (const name of Object.keys(GARMENTS).filter((key) => GARMENTS[key].fabric)) {

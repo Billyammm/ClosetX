@@ -134,7 +134,33 @@ const GARMENTS = {
     fabric: true,
     zoomOut: 1.4,
   },
+  // Women only. The dress's bodice with a floor-length skirt. hemFollow: so long a
+  // skirt would magnify tracking noise, so its hem follows the hips more slowly.
+  // zoomWidth: zoomOut for narrow screens; these are tall, not wide.
+  'gown_slim.glb': {
+    front: { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
+    back:  { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
+    zone: { x: 0.13, hem: 0.08, frontTop: 1.41, backTop: 1.45 },
+    viewY: 0.935,
+    mannequin: true,
+    fabric: true,
+    zoomOut: 2.4,
+    zoomWidth: 1.15,
+    hemFollow: 0.07,
+  },
+  'gown_flared.glb': {
+    front: { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
+    back:  { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
+    zone: { x: 0.13, hem: 0.08, frontTop: 1.41, backTop: 1.45 },
+    viewY: 0.9,
+    mannequin: true,
+    fabric: true,
+    zoomOut: 2.5,
+    zoomWidth: 1.25,
+    hemFollow: 0.07,
+  },
 };
+const HEM_FOLLOW = 0.25; // share of a turn the hem catches up per tracked frame
 const UNDERSIDE = 0.4; // brightness of the inside of a dress, next to its outside
 const FABRIC_TILE = 0.2; // metres across one swatch at 100% pattern size
 let activeGarment = GARMENTS['shirt.glb'];
@@ -143,7 +169,8 @@ const DEFAULT_UNMATCHED_COLOR = '#F2F2F2'; // Legacy database default for an unm
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') === 'camera' ? 'camera' : '3d';
 const validModels = new Set([
-  'shirt.glb', 'polo.glb', 'button_down_polo.glb', 'crop_top_women.glb', 'blouse.glb', 'dress.glb', 'dress_sleeveless.glb', 'skirt.glb', 'hoodie.glb',
+  'shirt.glb', 'polo.glb', 'button_down_polo.glb', 'crop_top_women.glb', 'blouse.glb', 'dress.glb', 'dress_sleeveless.glb',
+  'gown_slim.glb', 'gown_flared.glb', 'skirt.glb', 'hoodie.glb',
 ]);
 const modelFromValue = (value) => validModels.has(value) ? value : 'shirt.glb';
 const validSizes = new Set(['S', 'M', 'L', 'XL']);
@@ -226,7 +253,7 @@ function resize() {
     const fitWidth = 0.55 / (Math.tan(halfFov) * Math.min(camera.aspect, 1));
     const fitHeight = 0.42 / Math.tan(halfFov);
     framedZoomOut = activeGarment.zoomOut ?? 1;
-    const distance = Math.max(fitWidth, fitHeight) * framedZoomOut;
+    const distance = Math.max(fitWidth * (activeGarment.zoomWidth ?? framedZoomOut), fitHeight * framedZoomOut);
     const offset = camera.position.clone().sub(controls.target).setLength(distance);
     camera.position.copy(controls.target).add(offset);
   } else {
@@ -1243,7 +1270,7 @@ function solve(screen, world, vis) {
     if (!e) continue;
     const target = hipsWorld.clone().multiply(e.restLocal);
     const current = tracking.hem[name] ?? target.clone();
-    current.slerp(target, 0.25);
+    current.slerp(target, activeGarment.hemFollow ?? HEM_FOLLOW);
     tracking.hem[name] = current;
     setWorldRotation(e, current);
   }

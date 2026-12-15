@@ -4,8 +4,8 @@ ClosetX is a Flutter fashion app for local designers. Shoppers browse
 published designs, view them on a 3D garment, and try them on with their
 camera. They can also follow brands, message designers, ask questions and leave
 reviews. Designers create their brand and upload front and back artwork for a
-T-shirt, polo, button-down polo, hoodie, women's crop top or women's dress (short-sleeve or sleeveless).
-A dress can also be covered in one repeating fabric pattern. There is no
+T-shirt, polo, button-down polo, hoodie, women's crop top, women's dress (short-sleeve or sleeveless) or
+women's gown (slim or flared). A dress or gown can also be covered in one repeating fabric pattern. There is no
 checkout: the Fitting List is for saving and asking about designs.
 
 > **AI agents:** start with `AGENT-GUIDE.md` for a repo map, commands, and
@@ -419,8 +419,9 @@ that, run once with the service role key in the environment only:
 the web and in a WebView on Android:
 
 - **three.js** loads the rigged garment for the design: `shirt.glb`, `polo.glb`,
-  `button_down_polo.glb`, `hoodie.glb`, `crop_top_women.glb`, `dress.glb` or `dress_sleeveless.glb` (crop
-  tops and dresses are women only). `Garment.modelFileNameFor` picks the file, and a model that fails
+  `button_down_polo.glb`, `hoodie.glb`, `crop_top_women.glb`, `dress.glb`, `dress_sleeveless.glb`,
+  `gown_slim.glb` or `gown_flared.glb` (crop tops, dresses and gowns are women only).
+  `Garment.modelFileNameFor` picks the file, and a model that fails
   to load falls back to `shirt.glb`. Each has a garment mesh such as `Shirt_Blank`
   (baked normal and AO maps, shape keys `ChestWide`, `WaistWide`, `SleeveWide`,
   `Longer`) and an invisible `Body_Occluder` mannequin on the rig `Hips`,
@@ -476,7 +477,12 @@ position before submitting. **Camera**, above the 3D preview, opens the camera
 try-on with the design as it is in the form, before anything is uploaded (web
 and Android).
 
-For a dress, the designer picks **Fabric pattern** or **Front and back
+Gowns are saved as `garment_template = 'dress_sleeveless'` with the category
+`Slim Gowns` or `Flared Gowns`, which the upload form locks; the app and the
+dashboard pick the model from both values. Discover shows them under one
+**Gowns** filter.
+
+For a dress or gown, the designer picks **Fabric pattern** or **Front and back
 graphics**. A fabric pattern is one image, best square and seamless, repeated
 every 4 to 40 cm. White keeps its own colours and any other tint dyes it. It is
 saved in the existing columns: the same image as front and back,

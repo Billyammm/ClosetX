@@ -24,7 +24,8 @@ from check_garment import KEYS, SIZES  # noqa: E402
 from fit import LINING_UV, copy_bones, export, smooth  # noqa: E402
 
 SRC, OUT = (os.path.abspath(a) for a in sys.argv[sys.argv.index("--") + 1:])
-SLEEVELESS = {"dress.glb": False, "dress_sleeveless.glb": True}[os.path.basename(OUT)]
+SLEEVELESS = {"dress.glb": False, "dress_sleeveless.glb": True, "gown_slim.glb": True, "gown_flared.glb": True}[
+    os.path.basename(OUT)]
 SLEEVE = .042  # m off the shirt's sleeves, as on the crop top
 WAIST_LOOP = 1.1105  # shirt loop where the skirt starts
 NIP, NIP_AT, NIP_REACH = .085, 1.118, .15  # draws the waist in: share, height, reach
@@ -46,6 +47,16 @@ BAND = ((.0110, .0002, .1055), (.0104, .0013, .104), (.0055, .0016, .097), (.000
         (-.0008, -.0020, .084), (.0070, -.0028, .080))
 BAND_COLUMNS = 72
 UNDERARM = .0075  # gap kept to the skin under the arm, where the sleeve's cloth used to bulge
+TAPER = 0  # share the skirt narrows from the thighs to the knees
+FINE = False  # twice the points around the skirt, for deep folds
+
+
+def flare(down):
+    """How far the skirt has opened, 0 at the waist to 1 at the hem."""
+    return down ** 2 / (down + .12) * 1.12
+
+
+globals().update(globals().get("GOWN", {}))  # build_gown.py runs this file with its own values
 M = dict(zip(KEYS, SIZES["M"]))
 
 # 1. Shirt with shorter sleeves, fitted to the mannequin ---------------------------------------
@@ -242,12 +253,36 @@ if SLEEVELESS:
 # One layer up to the chest: the lining is never seen there, and the file has to stay under 2 MB.
 bmesh.ops.delete(bm, context="FACES", geom=[
     f for f in bm.faces if is_lining(f) and all(HEM_BAND - .001 < v.co.z < LINING_FROM and abs(v.co.x) < .17 for v in f.verts)])
+if FINE:  # back from triangles to squares, so each can be cut down its middle
+    bmesh.ops.join_triangles(bm, faces=[f for f in bm.faces if all(v.co.z < WAIST_LOOP - .001 for v in f.verts)],
+                             angle_face_threshold=3.14, angle_shape_threshold=3.14)
 loops = sorted({round(v.co.z, 3) for v in bm.verts if HEM_BAND - .002 < v.co.z < WAIST_LOOP + .001})
 loops = [z for i, z in enumerate(loops) if not i or z - loops[i - 1] > .004]
 for low, high in zip(loops, loops[1:]):
     part = [f for f in bm.faces if all(low - .002 < v.co.z < high + .002 for v in f.verts) and not is_lining(f)]
     part += list({e for f in part for e in f.edges}) + list({v for f in part for v in f.verts})
     bmesh.ops.bisect_plane(bm, geom=part, plane_co=(0, 0, (low + high) / 2), plane_no=(0, 0, 1))
+between = {}  # added point: the two points it sits between
+if FINE:
+    def in_row(e):
+        """Not an edge across the hem's fold: those rows are almost level, but differ in the texture or the lining."""
+        a, b = e.link_loops[0], e.link_loops[0].link_loop_next
+        return max(a.vert.co.z, b.vert.co.z) > HEM_BAND - .001 or (
+            abs(a[uv].uv.y - b[uv].uv.y) < .0015 and
+            all(map(is_lining, a.vert.link_faces)) == all(map(is_lining, b.vert.link_faces)))
+
+    around_it = [e for e in bm.edges if all(v.co.z < WAIST_LOOP - .003 for v in e.verts) and
+                 abs(e.verts[0].co.z - e.verts[1].co.z) < .002 and in_row(e)]
+    for e in around_it:
+        pair = tuple(e.verts)
+        between[bmesh.utils.edge_split(e, pair[0], .5)[1]] = pair
+    for f in list(bm.faces):
+        cut = [v for v in f.verts if v in between]
+        if len(cut) == 1:  # only one side was split: go to the far corner, or a triangle may close behind the new point
+            cut.append(max((v for v in f.verts if v not in between[cut[0]] and v is not cut[0]),
+                           key=lambda v: (v.co - cut[0].co).length))
+        if len(cut) == 2:
+            bmesh.utils.face_split(f, *cut)
 bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
 bm.verts.ensure_lookup_table()
 
@@ -264,6 +299,7 @@ for f in bm.faces:
         outer[[v.index for v in f.verts]] = True
 arm = weight[:, [i for i, n in enumerate(names) if n.startswith(("UpperArm", "Forearm"))]].sum(1)
 trunk = arm < .05
+between = {v.index: [p.index for p in pair] for v, pair in between.items()}
 
 nip = 1 - NIP * np.exp(-((cloth[:, 2] - NIP_AT) / (NIP_REACH / 2)) ** 2)
 middle = cloth[outer & trunk & (np.abs(basis[:, 2] - WAIST_LOOP) < .003)]
@@ -282,7 +318,7 @@ for z in loops:
     at = np.nonzero(outer & trunk & (np.abs(basis[:, 2] - z) < .002))[0]
     level.append(np.median(cloth[at, 2]))
     rings.append(at[np.argsort(turn[at])])
-    assert len(at) == 64, f"no full loop at {z}: {len(at)}"
+    assert len(at) in ((64, 128) if FINE else (64,)), f"no full loop at {z}: {len(at)}"
 
 
 def around(ring, values, angle):
@@ -298,7 +334,15 @@ z0, angle = cloth[skirt, 2], turn[skirt]
 # or they cut through each other in the skirt's folds.
 column = turn[rings[0]]
 folded = np.nonzero(z0 < top - .001)[0]
-own = np.abs((angle[folded, None] - column + np.pi) % (2 * np.pi) - np.pi).argmin(1)
+apart = np.abs((angle[folded, None] - column + np.pi) % (2 * np.pi) - np.pi)
+if between:  # an added point belongs between the columns of its two neighbours
+    added = np.array([i in between for i in rings[0]])
+    home = dict(zip(skirt[folded], (apart + 9 * added).argmin(1))) | {p: c for c, p in enumerate(rings[0])}
+    middle_of = {frozenset(home[p] for p in between[i]): home[i] for i in rings[0][added]}
+    own = np.array([middle_of[frozenset(home[p] for p in between[i])] if i in between else home[i] for i in skirt[folded]])
+else:
+    own = apart.argmin(1)
+assert len(set(np.bincount(own))) == 1, f"the hem's columns are uneven: {np.bincount(own)}"
 grid = folded[np.lexsort((basis[skirt[folded], 2], own))].reshape(len(column), -1)
 thick = np.where(outer[skirt], 0, -.003)  # the top edge of the hem's inner flap
 thick[grid] = np.median(radius[skirt[grid]] - around(rings[0], radius, angle[grid.ravel()]).reshape(grid.shape), 0)
@@ -306,7 +350,7 @@ angle[grid] = column[:, None]
 drop = HEM - cloth[skirt, 2].min()
 z = np.where(z0 < top, z0 + drop, WAIST + (z0 - WAIST) * (WAIST - top - drop) / (WAIST - top))
 down = np.clip((WAIST - z) / (WAIST - HEM), 0, 1)
-out = down ** 2 / (down + .12) * 1.12  # eases into the flare at the waist
+out = flare(down)
 waist_r = around(rings[-1], radius, angle)[:, 0]
 wide, deep, back = FLARE
 hem_r = 1 / np.hypot(np.cos(angle) / wide, np.sin(angle) / deep)
@@ -327,6 +371,8 @@ def on_body(values):
 # Never closer to her than the fitted cloth was: over the seat the skirt hangs from the hips.
 snug = on_body(radius[:, None])[:, 0] + HIP_ROOM * np.clip(down / .3, 0, 1)
 r = np.hypot(*xy.T)
+if TAPER:
+    snug *= np.array([1 - TAPER * smooth(.80, .48, h) for h in z])
 grown = snug + BLEND * np.logaddexp(0, (r - snug) / BLEND)
 xy *= ((grown + fold + thick) / r)[:, None]
 cloth[skirt] = np.column_stack([xy[:, 0], middle + xy[:, 1], z])
@@ -475,10 +521,10 @@ for size, values in SIZES.items():
     length = shown[trunk & (shown[:, 2] > 1.4), 2].max() - shown[:, 2].min()
 
     def girth(z):
-        at = np.nonzero(outer & trunk & (np.abs(cloth[:, 2] - z) < .012))[0]
+        at = np.nonzero(outer & trunk & (np.abs(cloth[:, 2] - z) < .06))[0]
         rows = at[np.abs(cloth[at, 2] - cloth[at[np.abs(cloth[at, 2] - z).argmin()], 2]) < .002]
         p = shown[rows[np.argsort(polar(cloth[rows])[0])], :2]
         return np.linalg.norm(p - np.roll(p, 1, 0), axis=1).sum() * 100
     print(f"SIZE {size:2} hem height {shown[:, 2].min():.3f}  collar to hem {length * 100:.0f} cm  "
-          + "  ".join(f"{n} {girth(h):.0f}" for n, h in (("waist", WAIST), ("hips", .86), ("hem", .668))))
+          + "  ".join(f"{n} {girth(h):.0f}" for n, h in (("waist", WAIST), ("hips", .86), ("hem", HEM + .048))))
 print("BUILT", OUT, len(cloth), "points,", os.path.getsize(OUT), "bytes")

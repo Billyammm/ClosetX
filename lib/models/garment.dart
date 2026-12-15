@@ -177,27 +177,38 @@ class Garment {
 
   /// Returns the `.glb` file in `web/tryon/` for a [garmentTemplate].
   ///
+  /// Gowns are saved as sleeveless dresses, so their [category] tells them
+  /// apart: see [GarmentModelOption.savedTemplate].
+  ///
   /// Unknown templates use `shirt.glb`. `blouse` and `skirt` have no model file
   /// yet, so the try-on page falls back to `shirt.glb` for them too. Crop tops
   /// and dresses are women only, whatever the design's [genderTarget].
   ///
   /// Keep in step with `modelFileNameFor` in `admin-dashboard/js/dashboard.js`.
   /// Models ship with the app, so no sign-in or role is needed to load one.
-  static String modelFileNameFor(String garmentTemplate) =>
-      switch (garmentTemplate) {
-        'crop_top' => 'crop_top_women.glb',
-        'polo' => 'polo.glb',
-        'button_down_polo' => 'button_down_polo.glb',
-        'blouse' => 'blouse.glb',
-        'dress' => 'dress.glb',
-        'dress_sleeveless' => 'dress_sleeveless.glb',
-        'skirt' => 'skirt.glb',
-        'hoodie' => 'hoodie.glb',
+  static String modelFileNameFor(String garmentTemplate, String category) =>
+      switch ((garmentTemplate, category)) {
+        ('crop_top', _) => 'crop_top_women.glb',
+        ('polo', _) => 'polo.glb',
+        ('button_down_polo', _) => 'button_down_polo.glb',
+        ('blouse', _) => 'blouse.glb',
+        ('dress', _) => 'dress.glb',
+        ('dress_sleeveless', 'Slim Gowns') => 'gown_slim.glb',
+        ('dress_sleeveless', 'Flared Gowns') => 'gown_flared.glb',
+        ('dress_sleeveless', _) => 'dress_sleeveless.glb',
+        ('skirt', _) => 'skirt.glb',
+        ('hoodie', _) => 'hoodie.glb',
         _ => 'shirt.glb',
       };
 
   /// The `.glb` file this design opens, in 3D and on camera.
-  String get modelFileName => modelFileNameFor(garmentTemplate);
+  String get modelFileName => modelFileNameFor(garmentTemplate, category);
+
+  /// The category filter this design is under: both gowns share `Gowns`.
+  String get filterCategory =>
+      category == 'Slim Gowns' || category == 'Flared Gowns'
+      ? 'Gowns'
+      : category;
 
   bool get hasDesignerLinks =>
       (instagramUrl?.isNotEmpty ?? false) ||
@@ -248,14 +259,23 @@ class GarmentModelOption {
     required this.label,
     required this.description,
     required this.defaultCategory,
+    this.savedAs,
     this.womenOnly = false,
     this.fabricPattern = false,
     this.hasSleeves = true,
     this.frontPrintGap = 0,
   });
 
-  /// The value saved as `designs.garment_template`.
+  /// Identifies this option in the upload form.
   final String template;
+
+  /// Set when the database does not know [template]: the garment type saved in
+  /// its place. The category then tells the two apart, so it is locked.
+  final String? savedAs;
+
+  /// The value saved as `designs.garment_template`.
+  String get savedTemplate => savedAs ?? template;
+  bool get categoryLocked => savedAs != null;
   final String label;
   final String description;
   final String defaultCategory;
@@ -323,6 +343,26 @@ const availableGarmentModels = <GarmentModelOption>[
     label: 'Sleeveless Dress',
     description: 'Women’s sleeveless A-line, above the knee',
     defaultCategory: 'Dresses',
+    womenOnly: true,
+    hasSleeves: false,
+    fabricPattern: true,
+  ),
+  GarmentModelOption(
+    template: 'gown_slim',
+    savedAs: 'dress_sleeveless',
+    label: 'Slim Gown',
+    description: 'Women’s sleeveless fitted gown, floor length',
+    defaultCategory: 'Slim Gowns',
+    womenOnly: true,
+    hasSleeves: false,
+    fabricPattern: true,
+  ),
+  GarmentModelOption(
+    template: 'gown_flared',
+    savedAs: 'dress_sleeveless',
+    label: 'Flared Gown',
+    description: 'Women’s sleeveless ball gown, floor length',
+    defaultCategory: 'Flared Gowns',
     womenOnly: true,
     hasSleeves: false,
     fabricPattern: true,
