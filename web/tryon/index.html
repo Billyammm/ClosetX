@@ -124,6 +124,16 @@ const GARMENTS = {
     fabric: true,
     zoomOut: 1.4,
   },
+  // Same cloth as the dress; zone.x also keeps prints off the armhole bands.
+  'dress_sleeveless.glb': {
+    front: { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
+    back:  { x0: -0.13, x1: 0.13, y0: 1.15, y1: 1.41 },
+    zone: { x: 0.13, hem: 0.65, frontTop: 1.41, backTop: 1.45 },
+    viewY: 1.18,
+    mannequin: true,
+    fabric: true,
+    zoomOut: 1.4,
+  },
 };
 const FABRIC_TILE = 0.2; // metres across one swatch at 100% pattern size
 let activeGarment = GARMENTS['shirt.glb'];
@@ -132,7 +142,7 @@ const DEFAULT_UNMATCHED_COLOR = '#F2F2F2'; // Legacy database default for an unm
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') === 'camera' ? 'camera' : '3d';
 const validModels = new Set([
-  'shirt.glb', 'polo.glb', 'button_down_polo.glb', 'crop_top_women.glb', 'blouse.glb', 'dress.glb', 'skirt.glb', 'hoodie.glb',
+  'shirt.glb', 'polo.glb', 'button_down_polo.glb', 'crop_top_women.glb', 'blouse.glb', 'dress.glb', 'dress_sleeveless.glb', 'skirt.glb', 'hoodie.glb',
 ]);
 const modelFromValue = (value) => validModels.has(value) ? value : 'shirt.glb';
 const validSizes = new Set(['S', 'M', 'L', 'XL']);

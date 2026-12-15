@@ -7,6 +7,7 @@ void main() {
   for (final (garment, own) in [
     ('T-Shirt', 'Pattern mode'),
     ('Dress', 'Pattern size'),
+    ('Sleeveless Dress', 'Pattern size'),
   ]) {
     testWidgets('every $garment upload field is reachable on a narrow phone', (
       tester,

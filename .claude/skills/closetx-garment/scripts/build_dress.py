@@ -1,8 +1,10 @@
-"""Build dress.glb: a women's short-sleeve A-line dress. Usage: see ../SKILL.md (args: shirt.glb dress.glb).
+"""Build dress.glb (short sleeves) or dress_sleeveless.glb: a women's A-line dress.
+Usage: see ../SKILL.md (args: shirt.glb dress.glb, or dress_sleeveless.glb).
 
 build_crop_top_women.py fits the whole shirt to the woman mannequin. Then the cloth below the waist is drawn down into
 a flared skirt, keeping its side seams, textures and finished hem. A second UV set ("Pattern", in metres) lays each
-panel flat, so an all-over fabric pattern is not smeared at the sides.
+panel flat, so an all-over fabric pattern is not smeared at the sides. The sleeveless dress is the same, with the
+sleeves cut off just inside their seam and a narrow band around each armhole.
 """
 import os
 import runpy
@@ -22,6 +24,7 @@ from check_garment import KEYS, SIZES  # noqa: E402
 from fit import LINING_UV, copy_bones, export, smooth  # noqa: E402
 
 SRC, OUT = (os.path.abspath(a) for a in sys.argv[sys.argv.index("--") + 1:])
+SLEEVELESS = {"dress.glb": False, "dress_sleeveless.glb": True}[os.path.basename(OUT)]
 SLEEVE = .042  # m off the shirt's sleeves, as on the crop top
 WAIST_LOOP = 1.1105  # shirt loop where the skirt starts
 NIP, NIP_AT, NIP_REACH = .085, 1.118, .15  # draws the waist in: share, height, reach
@@ -33,6 +36,16 @@ FOLD, FOLDS = .013, 8  # fold depth at the hem, folds around it
 HIP_ROOM, BLEND = .006, .010  # extra room over the hips, and how softly the skirt leaves them
 LONGER = .16  # length added by the Longer shape key from 0 to 1
 SWAY = (.94, .70)  # below the first height cloth starts to follow the hem bones; at the second it only follows them
+# Armhole. Upper half: the edge's distance from the middle of the body at each height, and how much deeper it is cut at
+# the front. Lower half: an oval seen from the side (centre depth and height, half width, half height); LEAN moves its
+# lowest point forward. Cloth beyond OUTSIDE is sleeve.
+ARMHOLE, SCOOP = ((1.340, .150), (1.385, .150), (1.425, .157), (1.460, .166)), .006
+OVAL, LEAN, OUTSIDE = (.022, 1.375, .084, .104), .014, ((1.185, .300), (1.244, .210), (1.340, .200))
+# Band across its width: metres in from the armhole edge, metres off the cloth, and its row in the hem's texture.
+BAND = ((.0110, .0002, .1055), (.0104, .0013, .104), (.0055, .0016, .097), (.0004, .0015, .090), (-.0012, .0002, .087),
+        (-.0008, -.0020, .084), (.0070, -.0028, .080))
+BAND_COLUMNS = 72
+UNDERARM = .0075  # gap kept to the skin under the arm, where the sleeve's cloth used to bulge
 M = dict(zip(KEYS, SIZES["M"]))
 
 # 1. Shirt with shorter sleeves, fitted to the mannequin ---------------------------------------
@@ -67,6 +80,164 @@ names = [g.name for g in shirt.vertex_groups]
 def is_lining(f):
     return all((l[uv].uv - Vector(LINING_UV)).length < .02 for l in f.loops)
 
+
+def flatten_creases():
+    """Take the sleeve's creases under the arm out of the wrinkle textures."""
+    for image in bpy.data.images:
+        if not image.size[0]:
+            continue
+        w, h = image.size
+        pixels = np.empty(w * h * 4, np.float32)
+        image.pixels.foreach_get(pixels)
+        pixels = pixels.reshape(h, w, 4)
+        u, v = np.meshgrid((np.arange(w) + .5) / w, (np.arange(h) + .5) / h)
+        for middle, armpit in ((.255, .81), (.745, .77)):  # front and back panel
+            side = np.clip((np.abs(u - middle) - .11) / .04, 0, 1) * (np.abs(u - middle) < .24)
+            fade = (side * np.clip((v - armpit + .16) / .09, 0, 1) * (v < armpit + .03))[..., None]
+            flat = (.5, .5, 1) if "Normal" in image.name else (1, 1, 1)
+            pixels[..., :3] += (np.array(flat) - pixels[..., :3]) * fade * fade * (3 - 2 * fade)
+        image.pixels.foreach_set(pixels.ravel())
+        image.update()
+        image.pack()
+
+
+def draw_in(size_m):
+    """Bring the cloth under the arms close to her side."""
+    body = bpy.data.objects["Body_Occluder"]
+    arms = {g.index for g in body.vertex_groups if g.name.startswith(("UpperArm", "Forearm", "Hand"))}
+    arm = [sum(g.weight for g in v.groups if g.group in arms) for v in body.data.vertices]
+    blocks = body.data.shape_keys.key_blocks
+    skin = [p.co + sum((M[k] * (blocks[k].data[i].co - p.co) for k in KEYS if k in blocks), Vector())
+            for i, p in enumerate(blocks["Basis"].data)]
+    tree = BVHTree.FromPolygons(skin, [f.vertices[:] for f in body.data.polygons if all(arm[i] < .3 for i in f.vertices)])
+    pull = {}
+    for v in bm.verts:
+        p = size_m(v)
+        near, normal, _, _ = tree.find_nearest(p)
+        share = smooth(.11, .15, abs(p.x)) * smooth(1.13, 1.20, p.z) * smooth(1.38, 1.33, p.z)
+        pull[v] = -normal * max(0, (p - near).dot(normal) - UNDERARM + .0026 * any(map(is_lining, v.link_faces))) * share
+    for _ in range(12):
+        pull = {v: .5 * d + .5 * sum((pull[e.other_vert(v)] for e in v.link_edges), Vector()) / max(1, len(v.link_edges))
+                for v, d in pull.items()}
+    for v, d in pull.items():
+        p = size_m(v)
+        was, now = ((q - near).dot(normal) for q in (p, p + d) for near, normal, _, _ in [tree.find_nearest(q)])
+        least = min(was, UNDERARM - .0026 * any(map(is_lining, v.link_faces)))
+        if now < least:  # smoothing took it too close
+            d *= max(0, (was - least) / (was - now)) if was > now else 0
+        for k in shapes.keys():
+            v[shapes[k]] = v[shapes[k]] + d
+
+
+def cut_armholes():
+    """Cut the sleeves off along ARMHOLE and cover the raw edge with a band that follows the cloth under it."""
+    def size_m(v):
+        return v[shapes["Basis"]] + sum((M[k] * (v[shapes[k]] - v[shapes["Basis"]]) for k in KEYS), Vector())
+
+    # Under the arm there is no sleeve to carry the cloth along, so it stays with the chest.
+    arms = {g.index for g in shirt.vertex_groups if g.name.startswith(("UpperArm", "Forearm"))}
+    for v in bm.verts:
+        hold, keep = v[weights], 1 - smooth(1.44, 1.37, size_m(v).z)
+        new = {g: w * (keep if g in arms else 1) for g, w in hold.items()}
+        if sum(new.values()) > .05:
+            for g, w in new.items():
+                hold[g] = w / sum(new.values())
+    draw_in(size_m)
+    for v in bm.verts:  # bend the cloth so the armhole becomes a flat cut
+        p = size_m(v)
+        x, (y0, z0, wide, high) = abs(p.x), OVAL
+        edge = np.interp(p.z, *zip(*ARMHOLE)) - SCOOP * smooth(.03, -.05, p.y)
+        y0 -= LEAN * np.clip((z0 - p.z) / high, 0, 1)
+        oval = high * (1 - np.hypot((p.y - y0) / wide, (p.z - z0) / high))
+        oval = max(min(oval, x - .09), x - np.interp(p.z, *zip(*OUTSIDE)))
+        upper = smooth(1.345, 1.405, p.z)
+        v.co = ((x - edge) * upper + oval * (1 - upper), p.y, p.z)
+    everything = [*bm.verts, *bm.edges, *bm.faces]
+    cut = bmesh.ops.bisect_plane(bm, geom=everything, plane_co=(0, 0, 0), plane_no=(1, 0, 0), clear_outer=True)
+    rim = {v for v in cut["geom_cut"] if isinstance(v, bmesh.types.BMVert)}
+    for v in bm.verts:
+        v.co = v[shapes["Basis"]]
+    rims = {e for e in bm.edges if len(e.link_faces) == 1 and set(e.verts) <= rim and not is_lining(e.link_faces[0])}
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    bm.verts.index_update()
+    bm.verts.ensure_lookup_table()
+    at = [size_m(v) for v in bm.verts]
+    under = [f for f in bm.faces if not is_lining(f)]
+    corners = [[v.index for v in f.verts] for f in under]
+    tree = BVHTree.FromPolygons(at, corners)
+
+    def new_point(p, spot):
+        """A point at p that takes the weights and size changes of the cloth at spot."""
+        near, _, face, _ = tree.find_nearest(spot)
+        three = [bm.verts[i] for i in corners[face]]
+        share = barycentric_transform(near, *(at[v.index] for v in three), *(Vector(row) for row in np.eye(3)))
+        moves = {k: sum(((v[shapes[k]] - v[shapes["Basis"]]) * s for v, s in zip(three, share)), Vector()) for k in KEYS}
+        mixed = {}
+        for v, s in zip(three, share):
+            for g, w in v[weights].items():
+                mixed[g] = mixed.get(g, 0) + w * s
+        best = sorted(mixed.items(), key=lambda item: -item[1])[:4]  # glTF skins use 4 bones
+        start = p - sum((M[k] * moves[k] for k in KEYS), Vector())
+        return start, moves, {g: w / sum(w for _, w in best) for g, w in best}
+
+    made = []
+    for side in (1, -1):
+        links = {}
+        for e in rims:
+            a, b = (v.index for v in e.verts)
+            if at[a].x * side > 0:
+                links.setdefault(a, []).append(b)
+                links.setdefault(b, []).append(a)
+        assert links and all(len(n) == 2 for n in links.values()), "the armhole edge is not one loop"
+        ring = [max(links, key=lambda i: -at[i].z), None]  # start under the arm
+        ring[1] = max(links[ring[0]], key=lambda i: at[i].y)
+        while ring[-1] != ring[0]:
+            ring.append(next(i for i in links[ring[-1]] if i != ring[-2]))
+        assert len(ring) == len(links) + 1, f"more than one armhole loop: {[tuple(round(c, 3) for c in at[i]) for i in links if i not in ring]}"
+        line = np.array([at[i] for i in ring])
+        far = np.concatenate([[0], np.linalg.norm(np.diff(line, axis=0), axis=1).cumsum()])
+        line = np.stack([np.interp(np.arange(BAND_COLUMNS) / BAND_COLUMNS * far[-1], far, c) for c in line.T], 1)
+        for _ in range(6):
+            line = .5 * line + .25 * (np.roll(line, 1, 0) + np.roll(line, -1, 0))
+        normal = np.array([tree.find_nearest(Vector(p))[1] for p in line])
+        for _ in range(4):
+            normal = normal + np.roll(normal, 1, 0) + np.roll(normal, -1, 0)
+            normal /= np.linalg.norm(normal, axis=1)[:, None]
+        inward = np.cross(normal, np.roll(line, -1, 0) - np.roll(line, 1, 0))
+        inward /= np.linalg.norm(inward, axis=1)[:, None]
+        inward *= -np.sign((inward[:, 0] * side).sum())
+        sheet = []
+        for into, off, _ in BAND:
+            for p, n, i in zip(line, normal, inward):
+                spot = Vector(p + i * into)
+                near = tree.find_nearest(spot)[0] if into > 0 else spot
+                sheet.append(new_point(near + Vector(n) * off, near))
+        made.append((side, np.linalg.norm(line - np.roll(line, 1, 0), axis=1).sum(), sheet))
+    for side, length, sheet in made:
+        points = []
+        for start, moves, hold in sheet:
+            v = bm.verts.new(start)
+            v[shapes["Basis"]] = start
+            for k in KEYS:
+                v[shapes[k]] = start + moves[k]
+            for g, w in hold.items():
+                v[weights][g] = w
+            points.append(v)
+        for row in range(len(BAND) - 1):
+            for c in range(BAND_COLUMNS):
+                square = [(row, c), (row, c + 1), (row + 1, c + 1), (row + 1, c)]
+                f = bm.faces.new([points[a * BAND_COLUMNS + b % BAND_COLUMNS] for a, b in square][::side])
+                for l, (a, b) in zip(f.loops, square[::side]):  # stitches as long as the hem's
+                    l[uv].uv = ((.05 if side > 0 else .52) + .43 * b / BAND_COLUMNS, BAND[a][2])
+        print(f"ARMHOLE {'L' if side > 0 else 'R'} {length * 100:.1f} cm around")
+
+
+if SLEEVELESS:
+    flatten_creases()
+    cut_armholes()
+    # Only the neck shows its lining; at the armholes it would sit in the band's inner fold.
+    bmesh.ops.delete(bm, context="FACES", geom=[
+        f for f in bm.faces if is_lining(f) and all(abs(v.co.x) > .10 and v.co.z > 1.2 for v in f.verts)])
 
 # One layer up to the chest: the lining is never seen there, and the file has to stay under 2 MB.
 bmesh.ops.delete(bm, context="FACES", geom=[
@@ -198,7 +369,7 @@ def panel(f):
     if u.y > .43:
         return "back" if u.x > .5 else "front"
     if .065 < u.y < .115:
-        return "hem"  # a separate strip lying on both panels
+        return "hem" if c.z < 1 else "band"  # separate strips lying on both panels
     return ("sleeve " if u.y > .19 else "cuff " if u.y > .115 else "collar ") + ("L" if c.x > 0 or u.y < .065 else "R")
 
 
@@ -238,7 +409,7 @@ bpy.data.objects.remove(helper)
 ARM = np.array((.188, 0, -.207)) / np.hypot(.188, .207)
 seams = [v.index for v in bm.verts if {"front", "back"} <= {part[f.index] for f in v.link_faces} and cloth[v.index, 2] < .7]
 side_seam = cloth[seams, 1].mean()
-for name in sorted(set(part), key=lambda n: (n == "hem", n)):  # the hem copies the panels, so it comes last
+for name in sorted(set(part), key=lambda n: (n in ("hem", "band"), n)):  # these copy the panels, so they come last
     mine = np.array([p == name for p in part])
     loop, at = corner[mine].ravel(), points[mine].reshape(-1, 3)
     sign = -1 if name.endswith("R") else 1
@@ -251,12 +422,12 @@ for name in sorted(set(part), key=lambda n: (n == "hem", n)):  # the hem copies 
     if name == "lining":
         coords[loop] = aim
         continue
-    if name == "hem":  # printed as one with the panel under it
+    if name in ("hem", "band"):  # printed as one with the panel under it
         for side in ("front", "back"):
             under = np.nonzero([p == side for p in part])[0]
             tree = BVHTree.FromPolygons(points[under].reshape(-1, 3).tolist(), np.arange(len(under) * 3).reshape(-1, 3).tolist())
             centre = points[mine].mean(1)
-            for f in np.nonzero(mine)[0][(centre[:, 1] < side_seam) == (side == "front")]:
+            for f in np.nonzero(mine)[0][(centre[:, 1] < (side_seam if name == "hem" else 0)) == (side == "front")]:
                 for l, p in zip(corner[f], points[f]):
                     q, _, i, _ = tree.find_nearest(Vector(p))
                     a, b = (w[under[i]] for w in (points, coords[corner]))

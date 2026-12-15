@@ -202,6 +202,7 @@ void main() {
         ('button_down_polo', 'unisex', 'button_down_polo.glb'),
         ('hoodie', 'women', 'hoodie.glb'),
         ('dress', 'women', 'dress.glb'),
+        ('dress_sleeveless', 'women', 'dress_sleeveless.glb'),
       ]) {
         final uri = Uri.parse(tryOnPageUrlFor(design(template, gender), mode));
         expect(

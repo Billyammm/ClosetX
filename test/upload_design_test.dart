@@ -18,6 +18,7 @@ void main() {
       'hoodie',
       'crop_top',
       'dress',
+      'dress_sleeveless',
     ]);
   });
 
@@ -105,8 +106,19 @@ void main() {
     final sql = File(
       'supabase/migrations/20261231000000_polo_styles_and_chest_logos.sql',
     ).readAsStringSync();
+    // The newest migration that sets the garment check is the one in force.
+    final migrations =
+        Directory('supabase/migrations').listSync().whereType<File>().toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    final garments = migrations
+        .map((file) => file.readAsStringSync())
+        .lastWhere(
+          (text) => text.contains(
+            'add constraint designs_garment_template_check check',
+          ),
+        );
     for (final model in availableGarmentModels) {
-      expect(sql, contains("'${model.template}'"));
+      expect(garments, contains("'${model.template}'"));
     }
     final limits = RegExp(
       r'check \((?:front|back)_print_(\w+) between (\S+) and (\S+)\)',
@@ -228,6 +240,14 @@ void main() {
     expect(find.text('Add Front'), findsNothing);
     expect(find.text('Pattern mode'), findsNothing);
     // The T-shirt's colour does not dye the fabric.
+    expect(preview().shirtColorHex, '#FEFEFE');
+
+    // The other dress keeps the same form.
+    await pickGarment('Sleeveless Dress');
+    expect(query('model'), 'dress_sleeveless.glb');
+    expect(query('patternMode'), 'all_over_pattern');
+    expect(find.text('Dresses'), findsOneWidget);
+    expect(find.text('Sleeveless Dress is women only.'), findsOneWidget);
     expect(preview().shirtColorHex, '#FEFEFE');
 
     await tester.tap(find.text('Add Fabric'));

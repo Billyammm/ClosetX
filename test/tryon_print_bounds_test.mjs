@@ -54,6 +54,10 @@ test('a chest logo of at most 9 cm fits both sides of the polos and the hoodie',
   }
 });
 
+test('sleeveless dress prints stop before the armhole bands', () => {
+  assert.ok(GARMENTS['dress_sleeveless.glb'].zone.x < .135); // nearest the bands come to the centre, size M
+});
+
 test('the hoodie’s front print stops above the pocket and below the cords', () => {
   const { zone } = GARMENTS['hoodie.glb'];
   assert.ok(zone.frontHem > 1.1181 && zone.frontTop < 1.3539); // pocket top and cord ends in hoodie.glb
@@ -67,6 +71,11 @@ test('fabric swatches repeat every 4 to 40 cm, undistorted', () => {
   }
   const wide = fabricTile(1, { width: 800, height: 400 });
   near(wide.y, wide.x / 2);
+});
+
+test('both dresses use the fabric print', () => {
+  const fabric = Object.keys(GARMENTS).filter((name) => GARMENTS[name].fabric);
+  assert.deepEqual(fabric, ['dress.glb', 'dress_sleeveless.glb']);
 });
 
 test('only garments with a second UV set use the fabric print', () => {

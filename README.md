@@ -4,7 +4,7 @@ ClosetX is a Flutter fashion app for local designers. Shoppers browse
 published designs, view them on a 3D garment, and try them on with their
 camera. They can also follow brands, message designers, ask questions and leave
 reviews. Designers create their brand and upload front and back artwork for a
-T-shirt, polo, button-down polo, hoodie, women's crop top or women's dress.
+T-shirt, polo, button-down polo, hoodie, women's crop top or women's dress (short-sleeve or sleeveless).
 A dress can also be covered in one repeating fabric pattern. There is no
 checkout: the Fitting List is for saving and asking about designs.
 
@@ -254,6 +254,7 @@ Apply these before releasing an app version that uses them:
 | `20261220000000_shopper_notifications_and_brand_alerts.sql` | notifications fail to load |
 | `20261222000000_avatars_bucket.sql` | profile photo uploads fail |
 | `20261231000000_polo_styles_and_chest_logos.sql` | polo designs and small chest logos are rejected on submit |
+| `20270101000000_sleeveless_dress.sql` | sleeveless dress designs are rejected on submit |
 
 `20261019200000_backfill_design_review_notifications.sql` adds unread
 notifications for past design decisions that have a review timestamp. Decisions
@@ -412,7 +413,7 @@ that, run once with the service role key in the environment only:
 the web and in a WebView on Android:
 
 - **three.js** loads the rigged garment for the design: `shirt.glb`, `polo.glb`,
-  `button_down_polo.glb`, `hoodie.glb`, `crop_top_women.glb` or `dress.glb` (crop
+  `button_down_polo.glb`, `hoodie.glb`, `crop_top_women.glb`, `dress.glb` or `dress_sleeveless.glb` (crop
   tops and dresses are women only). `Garment.modelFileNameFor` picks the file, and a model that fails
   to load falls back to `shirt.glb`. Each has a garment mesh such as `Shirt_Blank`
   (baked normal and AO maps, shape keys `ChestWide`, `WaistWide`, `SleeveWide`,

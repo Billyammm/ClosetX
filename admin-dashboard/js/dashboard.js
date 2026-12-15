@@ -45,6 +45,7 @@ function modelFileNameFor(template) {
         button_down_polo: 'button_down_polo.glb',
         hoodie: 'hoodie.glb',
         dress: 'dress.glb',
+        dress_sleeveless: 'dress_sleeveless.glb',
     }[template] ?? 'shirt.glb';
 }
 

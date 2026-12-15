@@ -30,7 +30,7 @@ Never change the 16 bones, the `Body_Occluder`, the shape keys or the print boxe
 - **Shape keys** on the garment: `ChestWide`, `WaistWide`, `SleeveWide`, `Longer`. The body has the first three. A garment without them stays small while the body grows.
 - **Garment mesh name starting with `Shirt`.** Its normal and AO textures are used; its colour is replaced.
 - **Rest pose in metres, at the shirt's position.** Artwork is projected from rest positions, not UVs. The first UV set only carries the wrinkle textures.
-- **For fabric patterns, a second UV set in metres** with every panel laid flat, plus `fabric: true` in `GARMENTS`. The page repeats one swatch over it and dyes it with the garment colour. Only `dress.glb` has one.
+- **For fabric patterns, a second UV set in metres** with every panel laid flat, plus `fabric: true` in `GARMENTS`. The page repeats one swatch over it and dyes it with the garment colour. Only `dress.glb` and `dress_sleeveless.glb` have one.
 
 ## Commands
 
@@ -52,12 +52,14 @@ node $K/preview_tryon.mjs crop_top_women.glb "$OUT" "$OUT/crop_top_women.glb"
 "$BL" -b --factory-startup --disable-autoexec --python-exit-code 1 --python $K/build_mannequin.py -- "$OUT/human_base_meshes_bundle.blend" blender/woman_mannequin
 # Women's dress (reads blender/woman_mannequin.glb)
 "$BL" -b --factory-startup --python-exit-code 1 --python $K/build_dress.py -- web/tryon/shirt.glb "$OUT/dress.glb"
+# The same script makes the sleeveless dress; the output name picks the style
+"$BL" -b --factory-startup --python-exit-code 1 --python $K/build_dress.py -- web/tryon/shirt.glb "$OUT/dress_sleeveless.glb"
 # Women's crop top (reads blender/woman_mannequin.glb). The first file is only a step on the way.
 "$BL" -b --factory-startup --python-exit-code 1 --python $K/build_crop_top.py -- web/tryon/shirt.glb "$OUT/crop_top_step.glb"
 "$BL" -b --factory-startup --python-exit-code 1 --python $K/build_crop_top_women.py -- "$OUT/crop_top_step.glb" "$OUT/crop_top_women.glb"
 ```
 
-- `build_dress.py` fits the whole shirt to the mannequin through `build_crop_top_women.py`, then draws the cloth below the waist into a flared skirt. Use it as the example for anything longer than the hips: near the hem the weights move from `Hips` to the `Hem` bones, which the page smooths. It also writes the `Pattern` UV set.
+- `build_dress.py` fits the whole shirt to the mannequin through `build_crop_top_women.py`, then draws the cloth below the waist into a flared skirt. Use it as the example for anything longer than the hips: near the hem the weights move from `Hips` to the `Hem` bones, which the page smooths. It also writes the `Pattern` UV set. For the sleeveless dress it cuts the sleeves off and covers the edge with a band: use `cut_armholes()` as the example for other sleeveless garments. Cloth under the arm must leave the arm bones, or it spikes outward when the arms go up, and an armhole that ends near the armpit lets a hanging arm cut through at L and XL.
 - `fit.py` holds the shared fixes: skin clearance, texture repair, lining UVs, export.
 - `blender/closetx_garment_template.blend` holds only `ShirtRig`, `Body_Occluder` and `Shirt_Blank`. Start manual modelling there. `*.blend` files are never committed (they store local paths); rebuild this one with `make_template.py`.
 - `build_hoodie.py` drops the lining, gathers the body into a waistband and grows the sleeves to the wrists. Use it as the example for long sleeves: past the elbow, weights come from the arm bones (`on_arm()`).
@@ -77,7 +79,7 @@ node $K/preview_tryon.mjs crop_top_women.glb "$OUT" "$OUT/crop_top_women.glb"
    - Shading speckles: render with the normal map unplugged first. If they vanish, the texture is at fault, and merging points or recalculating normals will not help. `repair()` refills the blocks listed in `DAMAGE`.
    - Skin at the shoulders or neck: `match_shoulder_weights()` then `ease_out()` fix it. `MATCH` above 0.5 crumples the shoulders.
    - Export textures as JPEG 90 to stay around 1-2 MB.
-3. **Check the exported file** in the temp folder with `check_garment.py`. It must print `PASS`. Then import the file, run `qa_check` from `blender-asset-qa` on `Shirt_Blank` with profile `game`, and expect no errors. Two warnings are normal: duplicate points (glTF splits points at texture seams) and the garment not resting on the ground.
+3. **Check the exported file** in the temp folder with `check_garment.py`. It must print `PASS`. Then import the file, run `qa_check` from `blender-asset-qa` on `Shirt_Blank` with profile `game`, and expect no errors. Two warnings are normal: duplicate points (glTF splits points at texture seams) and the garment not resting on the ground. `dress_sleeveless.glb` also warns about UV overlap: its armhole bands reuse the hem's stitching.
 4. **Look at the renders** (`sizes.png`, `raised.png`, `down.png`): hem, cuffs, armpits, any skin showing through. The numbers do not catch texture faults.
 5. **Set the print area** in `GARMENTS` in `web/tryon/index.html`: `front`/`back` boxes in rest-pose metres (x across, y up), between the collar and the hem. A square box keeps square artwork undistorted. Set `zone` to where the print must stop: `x` just inside the side seams, `hem` above the hem band, `frontTop` and `backTop` below the collar. Check it on the real page with `frontScale=2&backScale=2`. Optional rules: `frontHem` stops the front print higher than the back (hoodie pocket), `placket` keeps a centre strip plain from a height up (polo), and `front.beside` keeps the print next to the buttons (button-down). Set `viewY` to the garment's middle height. For a garment built on a mannequin, add `mannequin: true` (shows it in the 3D preview and places artwork on the cloth at its current size, so measure the boxes at size M) and `zoomOut`.
 6. **Check the real page** with `preview_tryon.mjs`. The third argument serves the temp model without installing it. The red frame and the circle in the test artwork should look straight and round.
