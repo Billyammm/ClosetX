@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -161,7 +162,8 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends State<LoginScreen>
+    with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -171,8 +173,12 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isBusy = false;
   bool _isForgotPassword = false;
   bool _isResetPassword = false;
-  int _lockRemaining = 0;
-  Timer? _lockTimer;
+  int _loginAttempt = 0;
+  int _wrongPasswords = 0;
+  int _cooldown = 0;
+  Timer? _cooldownTimer;
+  String? _passwordError;
+  late final AnimationController _shake;
   AccountRole _role = AccountRole.shopper;
   SessionStore? _session;
   bool _awaitingGoogle = false;
@@ -180,6 +186,10 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    _shake = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+    );
     if (Uri.base.queryParameters.containsKey('token')) {
       _isResetPassword = true;
     }
@@ -213,6 +223,42 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  // Only logging in waits; "Send reset link" must work during a cooldown.
+  bool get _isCoolingDown =>
+      _cooldown > 0 &&
+      !_isCreatingAccount &&
+      !_isForgotPassword &&
+      !_isResetPassword;
+
+  void _clearPasswordError() {
+    if (_passwordError != null) setState(() => _passwordError = null);
+  }
+
+  /// Shakes both fields, and after every third wrong password in a row pauses
+  /// the button: 15 seconds the first time, then 30. It only slows down this
+  /// screen; the server does not lock anyone out.
+  void _onWrongPassword(String message) {
+    _wrongPasswords++;
+    setState(() => _passwordError = message);
+    if (!MediaQuery.disableAnimationsOf(context)) _shake.forward(from: 0);
+    if (_wrongPasswords % 3 != 0) return;
+    setState(() => _cooldown = _wrongPasswords == 3 ? 15 : 30);
+    _cooldownTimer?.cancel();
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      setState(() => _cooldown--);
+      if (_cooldown == 0) timer.cancel();
+    });
+  }
+
+  Widget _shaking(Widget field) => AnimatedBuilder(
+    animation: _shake,
+    builder: (context, child) => Transform.translate(
+      offset: Offset(8 * sin(_shake.value * 6 * pi) * (1 - _shake.value), 0),
+      child: child,
+    ),
+    child: field,
+  );
+
   // One toggle shows or hides every password field on the screen.
   Widget _passwordVisibilityToggle() => IconButton(
     tooltip: _obscurePassword ? 'Show password' : 'Hide password',
@@ -227,7 +273,8 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     _session?.removeListener(_onSessionChanged);
-    _lockTimer?.cancel();
+    _cooldownTimer?.cancel();
+    _shake.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
@@ -276,25 +323,35 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 26),
                     if (!_isResetPassword)
-                      TextFormField(
-                        controller: _emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: TextInputAction.next,
-                        autofillHints: const [AutofillHints.email],
-                        decoration: const InputDecoration(
-                          labelText: 'Email address',
-                          prefixIcon: Icon(Icons.mail_outline_rounded),
+                      _shaking(
+                        TextFormField(
+                          controller: _emailController,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.email],
+                          onChanged: (_) => _clearPasswordError(),
+                          decoration: InputDecoration(
+                            labelText: 'Email address',
+                            prefixIcon: const Icon(Icons.mail_outline_rounded),
+                            // Red too, since either one may be wrong. The
+                            // message is under the password.
+                            error: _passwordError == null
+                                ? null
+                                : const SizedBox.shrink(),
+                          ),
+                          validator: (value) {
+                            final email = value?.trim() ?? '';
+                            if (email.isEmpty) {
+                              return 'Enter your email address.';
+                            }
+                            if (!RegExp(
+                              r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                            ).hasMatch(email)) {
+                              return 'Enter a valid email address.';
+                            }
+                            return null;
+                          },
                         ),
-                        validator: (value) {
-                          final email = value?.trim() ?? '';
-                          if (email.isEmpty) return 'Enter your email address.';
-                          if (!RegExp(
-                            r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                          ).hasMatch(email)) {
-                            return 'Enter a valid email address.';
-                          }
-                          return null;
-                        },
                       ),
                     if (_isResetPassword) ...[
                       TextFormField(
@@ -325,53 +382,33 @@ class _LoginScreenState extends State<LoginScreen> {
                     ],
                     const SizedBox(height: 14),
                     if (!_isForgotPassword && !_isResetPassword)
-                      TextFormField(
-                        controller: _passwordController,
-                        obscureText: _obscurePassword,
-                        textInputAction: TextInputAction.done,
-                        onFieldSubmitted: (_) => _submit(),
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          prefixIcon: const Icon(Icons.lock_outline_rounded),
-                          suffixIcon: _passwordVisibilityToggle(),
+                      _shaking(
+                        TextFormField(
+                          controller: _passwordController,
+                          obscureText: _obscurePassword,
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) => _submit(),
+                          onChanged: (_) => _clearPasswordError(),
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            errorText: _passwordError,
+                            prefixIcon: const Icon(Icons.lock_outline_rounded),
+                            suffixIcon: _passwordVisibilityToggle(),
+                          ),
+                          validator: (value) {
+                            if (value == null || value.isEmpty) {
+                              return 'Enter your password.';
+                            }
+                            if (_isCreatingAccount && value.length < 6) {
+                              return 'Use at least 6 characters.';
+                            }
+                            return null;
+                          },
                         ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Enter your password.';
-                          }
-                          if (_isCreatingAccount && value.length < 6) {
-                            return 'Use at least 6 characters.';
-                          }
-                          return null;
-                        },
                       ),
                     const SizedBox(height: 14),
-                    if (!_isCreatingAccount &&
-                        !_isForgotPassword &&
-                        !_isResetPassword)
-                      TextButton(
-                        onPressed: _isBusy
-                            ? null
-                            : () => setState(() {
-                                _isForgotPassword = true;
-                                _passwordController.clear();
-                              }),
-                        child: const Text('Forgot password?'),
-                      ),
-                    if (_lockRemaining > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Text(
-                          'Too many failed attempts. Try again in $_lockRemaining seconds.',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.red,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
                     FilledButton(
-                      onPressed: _isBusy || _lockRemaining > 0 ? null : _submit,
+                      onPressed: _isBusy || _isCoolingDown ? null : _submit,
                       style: FilledButton.styleFrom(
                         backgroundColor: _isCreatingAccount ? ink : brandX,
                         foregroundColor: Colors.white,
@@ -395,9 +432,26 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ? 'Send reset link'
                                   : _isCreatingAccount
                                   ? 'Create account'
+                                  : _isCoolingDown
+                                  ? 'Try again in ${_cooldown}s'
                                   : 'Log in',
                             ),
                     ),
+                    if (!_isCreatingAccount &&
+                        !_isForgotPassword &&
+                        !_isResetPassword)
+                      // Never disabled, even while logging in or waiting.
+                      TextButton(
+                        onPressed: () => setState(() {
+                          // Drops a login that is still waiting for a reply.
+                          _loginAttempt++;
+                          _isBusy = false;
+                          _isForgotPassword = true;
+                          _passwordError = null;
+                          _passwordController.clear();
+                        }),
+                        child: const Text('Forgot password?'),
+                      ),
                     if (!_isForgotPassword && !_isResetPassword) ...[
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
@@ -464,6 +518,7 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() {
         _role = AccountRole.shopper;
         _isCreatingAccount = true;
+        _passwordError = null;
       });
       return;
     }
@@ -504,10 +559,13 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _role = role;
       _isCreatingAccount = true;
+      _passwordError = null;
     });
   }
 
   Future<void> _submit() async {
+    // The keyboard's Done key gets here even when the button is disabled.
+    if (_isBusy || _isCoolingDown) return;
     if (_isResetPassword) {
       if (!_formKey.currentState!.validate()) return;
       setState(() => _isBusy = true);
@@ -557,6 +615,9 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     if (!_formKey.currentState!.validate()) return;
     final session = SessionScope.of(context);
+    final attempt = ++_loginAttempt;
+    // Not when the screen closes: it closes on every successful login.
+    bool isAbandoned() => attempt != _loginAttempt;
     setState(() => _isBusy = true);
     try {
       final email = _emailController.text.trim();
@@ -594,34 +655,19 @@ class _LoginScreenState extends State<LoginScreen> {
           return;
         }
       } else {
-        await session.signIn(email: email, password: password);
+        await session.signIn(
+          email: email,
+          password: password,
+          isAbandoned: isAbandoned,
+        );
+        if (isAbandoned()) return;
+        _wrongPasswords = 0;
       }
       if (mounted) widget.onContinue();
     } catch (error) {
-      if (mounted) {
-        if (error is LoginFailure &&
-            error.status == 423 &&
-            error.remainingSeconds > 0) {
-          final seconds = error.remainingSeconds;
-          setState(() => _lockRemaining = seconds);
-          _showMessage(
-            context,
-            'Too many failed attempts. Try again in $seconds seconds.',
-          );
-          _lockTimer?.cancel();
-          _lockTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-            if (!mounted) {
-              timer.cancel();
-              return;
-            }
-            setState(() {
-              if (_lockRemaining > 0) _lockRemaining--;
-              if (_lockRemaining <= 0) {
-                _lockRemaining = 0;
-                timer.cancel();
-              }
-            });
-          });
+      if (mounted && !isAbandoned()) {
+        if (error is LoginFailure && error.status == 401) {
+          _onWrongPassword(_friendlyError(error));
         } else {
           _showMessage(
             context,
@@ -634,7 +680,7 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       }
     } finally {
-      if (mounted) setState(() => _isBusy = false);
+      if (mounted && !isAbandoned()) setState(() => _isBusy = false);
     }
   }
 }

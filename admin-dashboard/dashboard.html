@@ -315,6 +315,18 @@
         </div>
     </dialog>
 
+    <dialog id="signOutModal" class="confirmation-modal" aria-labelledby="sign-out-title" aria-describedby="sign-out-description">
+        <form method="dialog" class="confirmation-content">
+            <div class="confirmation-icon" aria-hidden="true"><i class="fas fa-arrow-right-from-bracket"></i></div>
+            <h2 id="sign-out-title" class="confirmation-title">Sign out?</h2>
+            <p id="sign-out-description" class="confirmation-description">You will need to log in again to open the dashboard.</p>
+            <div class="confirmation-actions">
+                <button type="submit" class="confirmation-cancel" value="cancel">Cancel</button>
+                <button type="submit" class="confirmation-accept" value="confirm">Sign out</button>
+            </div>
+        </form>
+    </dialog>
+
     <script src="js/config.js"></script>
     <script src="js/dashboard.js"></script>
     <script src="js/charts.js"></script>

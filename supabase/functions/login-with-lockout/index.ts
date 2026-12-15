@@ -13,12 +13,8 @@ function jsonResponse(status: number, body: Record<string, unknown>) {
   });
 }
 
-function clientIp(request: Request) {
-  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-    || request.headers.get('cf-connecting-ip')
-    || 'unknown';
-}
-
+// The name is kept because released apps call it. It no longer locks accounts
+// or limits connections; the app shows a short cooldown instead.
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return jsonResponse(405, { error: 'Method not allowed.' });
@@ -33,88 +29,31 @@ Deno.serve(async (request: Request) => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+  if (!supabaseUrl || !anonKey) {
     return jsonResponse(500, { error: 'Login is not configured on the server.' });
-  }
-
-  const ip = clientIp(request);
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-
-  const { data: ipAttempt } = await adminClient
-    .from('login_ip_attempts')
-    .select('failed_attempts, window_started_at')
-    .eq('ip_address', ip)
-    .maybeSingle();
-  const ipWindowValid = ipAttempt
-    && Date.now() - new Date(ipAttempt.window_started_at).getTime() < 15 * 60 * 1000;
-  if (ipWindowValid && ipAttempt.failed_attempts >= 20) {
-    return jsonResponse(429, { error: 'Too many login attempts. Try again later.' });
-  }
-
-  const { data: profile } = await adminClient
-    .from('profiles')
-    .select('id')
-    .eq('email', email)
-    .maybeSingle();
-
-  if (profile?.id) {
-    const { data: lockState, error: lockError } = await adminClient.rpc(
-      'check_login_lockout',
-      { p_user_id: profile.id },
-    );
-    if (lockError) return jsonResponse(500, { error: 'Could not verify account status.' });
-    if (lockState?.allowed === false) {
-      return jsonResponse(423, {
-        error: `Try again in ${lockState.remainingSeconds} seconds`,
-        remainingSeconds: lockState.remainingSeconds,
-      });
-    }
   }
 
   const authClient = createClient(supabaseUrl, anonKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const { data, error } = await authClient.auth.signInWithPassword({ email, password });
-  // Auth reports this after checking the password, so it is not a failure.
+  // Auth reports this after checking the password, so the password was right.
   if (error?.code === 'email_not_confirmed') {
     return jsonResponse(403, {
       error: 'Confirm your email first. Open the link we sent you, then log in.',
       emailNotConfirmed: true,
     });
   }
-  if (error || !data.session) {
-    if (!ipWindowValid) {
-      await adminClient.from('login_ip_attempts').upsert({
-        ip_address: ip,
-        failed_attempts: 1,
-        window_started_at: new Date().toISOString(),
-      });
-    } else {
-      await adminClient.from('login_ip_attempts').update({
-        failed_attempts: ipAttempt.failed_attempts + 1,
-      }).eq('ip_address', ip);
-    }
-    if (profile?.id) {
-      const { data: failure } = await adminClient.rpc('record_login_failure', {
-        p_user_id: profile.id,
-        p_ip: ip,
-      });
-      if (failure?.locked) {
-        return jsonResponse(423, {
-          error: `Try again in ${failure.remainingSeconds} seconds`,
-          remainingSeconds: failure.remainingSeconds,
-        });
-      }
-    }
-    // Same reply whether or not the email has an account: no attempts-left hint.
+  if (error?.status === 400) {
+    // Same reply whether or not the email has an account.
     return jsonResponse(401, { error: 'Invalid email or password' });
   }
+  // Not a wrong password, so the app must not count it as one.
+  if (error || !data.session) {
+    console.error('Supabase Auth could not check the password:', error?.status, error?.code);
+    return jsonResponse(503, { error: 'Login is temporarily unavailable. Please try again.' });
+  }
 
-  await adminClient.rpc('reset_login_lockout', { p_user_id: data.user.id });
-  await adminClient.from('login_ip_attempts').delete().eq('ip_address', ip);
   return jsonResponse(200, {
     accessToken: data.session.access_token,
     refreshToken: data.session.refresh_token,

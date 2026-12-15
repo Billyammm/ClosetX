@@ -13,12 +13,6 @@ function jsonResponse(status: number, body: Record<string, unknown>) {
   });
 }
 
-function clientIp(request: Request) {
-  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-    || request.headers.get('cf-connecting-ip')
-    || 'unknown';
-}
-
 async function sha256(value: string) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return Array.from(new Uint8Array(bytes)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -43,30 +37,8 @@ Deno.serve(async (request: Request) => {
   });
 
   if (body.action === 'forgot') {
-    const ip = clientIp(request);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const genericMessage = 'If this account exists, a reset link has been sent';
-
-    const { data: ipRequest } = await adminClient
-      .from('password_reset_requests')
-      .select('request_count, window_started_at')
-      .eq('ip_address', ip)
-      .maybeSingle();
-    const ipWindowValid = ipRequest
-      && Date.now() - new Date(ipRequest.window_started_at).getTime() < 60 * 60 * 1000;
-    if (ipWindowValid && ipRequest.request_count >= 3) {
-      return jsonResponse(200, { success: true, message: genericMessage });
-    }
-
-    if (!ipWindowValid) {
-      await adminClient.from('password_reset_requests').upsert({
-        ip_address: ip, request_count: 1, window_started_at: new Date().toISOString(),
-      });
-    } else {
-      await adminClient.from('password_reset_requests').update({
-        request_count: ipRequest.request_count + 1,
-      }).eq('ip_address', ip);
-    }
 
     const { data: profile } = await adminClient
       .from('profiles')
@@ -75,14 +47,15 @@ Deno.serve(async (request: Request) => {
       .maybeSingle();
     if (!profile) return jsonResponse(200, { success: true, message: genericMessage });
 
-    const accountRequests = await adminClient
-      .from('password_reset_tokens')
-      .select('id, created_at')
-      .eq('user_id', profile.id)
-      .gte('created_at', new Date(Date.now() - 60 * 60 * 1000).toISOString());
-    if ((accountRequests.data?.length ?? 0) >= 3) {
-      return jsonResponse(200, { success: true, message: genericMessage });
-    }
+    // 3 an hour per account, not per connection: people sharing one Wi-Fi must
+    // not use up each other's. The counter's key is plain text, so it takes an
+    // account id as well as an IP, and it counts simultaneous requests safely.
+    const { data: allowed, error: limitError } = await adminClient.rpc(
+      'claim_password_reset_request',
+      { p_ip: `account:${profile.id}` },
+    );
+    if (limitError) console.error('Could not count the password reset request:', limitError);
+    if (!allowed) return jsonResponse(200, { success: true, message: genericMessage });
 
     await adminClient.from('password_reset_tokens').update({ used_at: new Date().toISOString() })
       .eq('user_id', profile.id).is('used_at', null);

@@ -39,12 +39,16 @@ async function edgeFunctionErrorMessage(error) {
 }
 
 async function logout() {
-    if (!window.confirm('Are you sure you want to sign out?')) return;
+    const dialog = document.getElementById('signOutModal');
+    dialog.returnValue = '';
+    dialog.showModal();
+    await new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));
+    if (dialog.returnValue !== 'confirm') return;
 
     const { error } = await closetxSupabase.auth.signOut();
     if (error) {
         console.error('Sign-out failed:', error);
-        window.alert(`Could not sign out: ${error.message}`);
+        showDashboardError(`Could not sign out: ${error.message}`);
         return;
     }
 

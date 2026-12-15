@@ -29,14 +29,20 @@ class LoginFailure implements Exception {
 }
 
 class SessionStore extends ChangeNotifier {
-  SessionStore({ClosetXRepository? repository})
-    : _repository = repository ?? ClosetXRepository() {
+  /// [client] replaces the app's Supabase client in tests.
+  SessionStore({ClosetXRepository? repository, SupabaseClient? client})
+    : _repository = repository ?? ClosetXRepository(),
+      _testClient = client {
     // A failure here is retried by the next ensureGuestIdentity call.
     ensureGuestIdentity().ignore();
-    final client = supabaseClient;
+    client ??= supabaseClient;
     if (client == null) return;
     _authSubscription = client.auth.onAuthStateChange.listen(
-      (state) => _syncUser(state.session?.user),
+      (state) {
+        // An abandoned login, about to be undone by signIn.
+        if (_loginAbandoned?.call() ?? false) return;
+        _syncUser(state.session?.user);
+      },
       // A token refresh during a network switch; Supabase retries it itself.
       onError: (Object error) => debugPrint('Auth refresh failed: $error'),
     );
@@ -44,7 +50,9 @@ class SessionStore extends ChangeNotifier {
   }
 
   final ClosetXRepository _repository;
+  final SupabaseClient? _testClient;
   StreamSubscription<AuthState>? _authSubscription;
+  bool Function()? _loginAbandoned;
   String? _userId;
   UserProfile? _profile;
   Brand? _brand;
@@ -183,7 +191,7 @@ class SessionStore extends ChangeNotifier {
   }
 
   SupabaseClient get _client {
-    final client = supabaseClient;
+    final client = _testClient ?? supabaseClient;
     if (client == null) {
       throw const AuthException(
         'Supabase configuration is missing. Build with '
@@ -193,69 +201,48 @@ class SessionStore extends ChangeNotifier {
     return client;
   }
 
-  Future<void> signIn({required String email, required String password}) async {
-    dynamic response;
+  /// Signs in. When [isAbandoned] turns true before the login finishes (the
+  /// person moved on to "Forgot password?"), it is dropped and nobody is
+  /// signed in, since a new session makes the app leave the login screen.
+  Future<void> signIn({
+    required String email,
+    required String password,
+    bool Function()? isAbandoned,
+  }) async {
+    final FunctionResponse response;
     try {
       response = await _client.functions.invoke(
         'login-with-lockout',
         body: {'email': email, 'password': password},
       );
+    } on FunctionException catch (error) {
+      final details = error.details;
+      throw LoginFailure(
+        status: error.status,
+        body: details is Map ? Map<String, dynamic>.from(details) : const {},
+      );
     } catch (error) {
-      // Network errors have none of the fields read below.
-      if (isTransientNetworkError(error)) {
-        throw const LoginFailure(status: 0, body: {});
-      }
-      final dynamic exception = error;
-      final dynamic statusValue = exception.status ?? exception.statusCode;
-      final int status = statusValue is int
-          ? statusValue
-          : statusValue is num
-          ? statusValue.toInt()
-          : 0;
-      final details = exception.details;
-      final context = exception.context;
-      Map<String, dynamic> body = const {};
-      if (details is Map) {
-        body = Map<String, dynamic>.from(details);
-      } else if (details is String) {
-        try {
-          final decoded = jsonDecode(details);
-          if (decoded is Map) body = Map<String, dynamic>.from(decoded);
-          if (decoded is String) body = {'error': decoded};
-        } catch (_) {
-          if (details.trim().isNotEmpty) {
-            body = {'error': details.trim()};
-          }
-        }
-        if (body.isEmpty && details.trim().isNotEmpty) {
-          body = {'error': details.trim()};
-        }
-      }
-      if (body.isEmpty && context is Map) {
-        body = Map<String, dynamic>.from(context);
-      }
-      if (body.isEmpty && exception.reasonPhrase is String) {
-        final reasonPhrase = exception.reasonPhrase as String;
-        if (reasonPhrase.trim().isNotEmpty) {
-          body = {'error': reasonPhrase.trim()};
-        }
-      }
-      throw LoginFailure(status: status, body: body);
+      if (!isTransientNetworkError(error)) rethrow;
+      throw const LoginFailure(status: 0, body: {});
     }
 
-    if (response.status < 200 || response.status >= 300) {
-      final body = response.data is Map
-          ? Map<String, dynamic>.from(response.data as Map)
-          : const <String, dynamic>{};
-      throw LoginFailure(status: response.status as int, body: body);
-    }
     final body = response.data is Map ? response.data as Map : const {};
     final accessToken = body['accessToken'];
     final refreshToken = body['refreshToken'];
     if (accessToken is! String || refreshToken is! String) {
       throw const AuthException('Invalid email or password');
     }
-    await _client.auth.setSession(refreshToken);
+    if (isAbandoned?.call() ?? false) return;
+    _loginAbandoned = isAbandoned;
+    try {
+      await _client.auth.setSession(refreshToken);
+      if (isAbandoned?.call() ?? false) {
+        await signOut();
+        return;
+      }
+    } finally {
+      _loginAbandoned = null;
+    }
     await _syncUser(_client.auth.currentUser);
     await ensureProfileLoaded();
   }
