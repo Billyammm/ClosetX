@@ -1,4 +1,5 @@
 import 'package:closetx/models/account.dart';
+import 'package:closetx/models/garment.dart';
 import 'package:closetx/screens/closet_screens.dart';
 import 'package:closetx/state/closet_store.dart';
 import 'package:closetx/state/session_store.dart';
@@ -69,6 +70,51 @@ void main() {
     await tester.tap(find.text('Add to Fitting List'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Sleeve shows only when the garment has one', (tester) async {
+    tester.view.physicalSize = const Size(800, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final (template, sleeve, shown) in [
+      ('tshirt', 18.0, true),
+      ('tshirt', null, false),
+      ('dress_sleeveless', 18.0, false), // saved before the form dropped it
+    ]) {
+      await tester.pumpWidget(
+        SessionScope(
+          store: sessionStore,
+          child: ClosetStoreScope(
+            store: store,
+            child: MaterialApp(
+              home: ProductDetailScreen(
+                key: UniqueKey(),
+                garment: Garment(
+                  id: 'sized',
+                  name: 'Sized garment',
+                  designer: 'Test Designer',
+                  price: 1000,
+                  category: 'Dresses',
+                  imageUrl: 'https://example.com/one.jpg',
+                  color: const Color(0xFFE9DDD0),
+                  impact: 'Test impact',
+                  description: 'Test garment fixture.',
+                  garmentTemplate: template,
+                  sizeChart: {'M': GarmentSizeSpec(chest: 96, sleeve: sleeve)},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Chest 96.0'), findsOneWidget);
+      expect(
+        find.textContaining('Sleeve '),
+        shown ? findsOneWidget : findsNothing,
+        reason: '$template $sleeve',
+      );
+    }
+  });
 
   testWidgets('fitting-list snackbar opens the Fitting List', (tester) async {
     await openProductDetail(tester);

@@ -294,6 +294,48 @@ BackgroundRemoval removeBackground(
   return (removed: removed, color: color.$1 << 16 | color.$2 << 8 | color.$3);
 }
 
+/// Cuts off the empty margins. The result keeps the proportions of [art] and has
+/// the graphic in its middle, because the garment stretches any image to its
+/// print box. [size] is its share of the old size, and the centre is where it
+/// was, both from 0 to 1.
+({ArtworkRaster art, double size, double centerX, double centerY}) trimMargins(
+  ArtworkRaster art,
+) {
+  var left = art.width, right = -1, top = art.height, bottom = -1;
+  for (var pixel = 0; pixel < art.width * art.height; pixel++) {
+    if (!art.isVisible(pixel)) continue;
+    final x = pixel % art.width, y = pixel ~/ art.width;
+    left = math.min(left, x);
+    right = math.max(right, x);
+    top = math.min(top, y);
+    bottom = y;
+  }
+  if (right < 0) return (art: art, size: 1, centerX: 0.5, centerY: 0.5);
+  final size = math.max(
+    (right - left + 1) / art.width,
+    (bottom - top + 1) / art.height,
+  );
+  final width = (art.width * size).ceil(), height = (art.height * size).ceil();
+  final startX = (left + right + 1 - width) ~/ 2;
+  final startY = (top + bottom + 1 - height) ~/ 2;
+  final result = Uint8List(width * height * 4);
+  for (var y = top; y <= bottom; y++) {
+    final from = (y * art.width + left) * 4;
+    result.setRange(
+      ((y - startY) * width + left - startX) * 4,
+      ((y - startY) * width + right + 1 - startX) * 4,
+      art.rgba,
+      from,
+    );
+  }
+  return (
+    art: ArtworkRaster(width, height, result),
+    size: size,
+    centerX: (startX + width / 2) / art.width,
+    centerY: (startY + height / 2) / art.height,
+  );
+}
+
 /// The most common shade near [pixel], so one noisy pixel does not decide it.
 _Rgb _shadeAt(ArtworkRaster art, int pixel, int tolerance) {
   final i = pixel * 4;

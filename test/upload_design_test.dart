@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:closetx/models/garment.dart';
 import 'package:closetx/screens/account_screens.dart';
@@ -127,17 +128,79 @@ void main() {
     for (final limit in limits) {
       final low = double.parse(limit[2]!);
       final high = double.parse(limit[3]!);
-      for (final model in availableGarmentModels) {
-        final isScale = limit[1] == 'scale';
-        final min = isScale ? model.minPrintScale : -model.maxPrintOffset;
-        final max = isScale ? maxPrintScale : model.maxPrintOffset;
-        expect(min, greaterThanOrEqualTo(low), reason: limit[0]);
-        expect(max, lessThanOrEqualTo(high), reason: limit[0]);
-      }
+      final isScale = limit[1] == 'scale';
+      final min = isScale ? minPrintScale : -maxPrintOffset;
+      final max = isScale ? maxPrintScale : maxPrintOffset;
+      expect(min, greaterThanOrEqualTo(low), reason: limit[0]);
+      expect(max, lessThanOrEqualTo(high), reason: limit[0]);
     }
   });
 
-  testWidgets('polos and hoodie allow chest logos; a T-shirt pulls them back', (
+  test('a trimmed graphic stays where it was, within the limits', () {
+    /// Where a point of the image lands, in print box widths and heights.
+    (double, double) at(
+      PrintFitAdjustment fit,
+      double x,
+      double y, {
+      required bool front,
+      double gap = 0,
+    }) {
+      var middle = fit.offsetX;
+      if (front && gap > 0) {
+        middle = math.max(middle.abs(), gap + fit.scale / 2);
+        if (fit.offsetX < 0) middle = -middle;
+      }
+      return (
+        middle + fit.scale * (front ? x - 0.5 : 0.5 - x),
+        fit.offsetY + fit.scale * (0.5 - y),
+      );
+    }
+
+    // `beside` in the 3D page, over the width of that print box.
+    final page = File('web/tryon/index.html').readAsStringSync();
+    final box = RegExp(
+      r'x0: -(\S+), x1: \S+, y0: \S+, y1: \S+, beside: (\S+) \}',
+    ).allMatches(page).single;
+    final gap = garmentModelForTemplate('button_down_polo').frontPrintGap;
+    expect(
+      gap,
+      closeTo(double.parse(box[2]!) / (2 * double.parse(box[1]!)), 1e-9),
+    );
+
+    for (final front in [true, false]) {
+      for (final gap in [0.0, gap]) {
+        for (final side in [0.1, -0.1]) {
+          final before = PrintFitAdjustment(offsetX: side, offsetY: 0.2);
+          final after = before.trimmed(
+            size: 0.3,
+            centerX: 0.65,
+            centerY: 0.3,
+            front: front,
+            gap: gap,
+          );
+          expect(after.scale, closeTo(0.3, 1e-9));
+          final was = at(before, 0.65, 0.3, front: front, gap: gap);
+          final now = at(after, 0.5, 0.5, front: front, gap: gap);
+          expect(now.$1, closeTo(was.$1, 1e-9));
+          expect(now.$2, closeTo(was.$2, 1e-9));
+        }
+      }
+    }
+
+    // Tiny graphics in a corner stay inside what the sliders accept.
+    for (final corner in [0.0, 1.0]) {
+      final fit = const PrintFitAdjustment(
+        scale: 2,
+        offsetX: 1,
+        offsetY: -1,
+      ).trimmed(size: 0.001, centerX: corner, centerY: corner, front: true);
+      expect(fit.scale, minPrintScale);
+      expect(fit.offsetX, inInclusiveRange(-maxPrintOffset, maxPrintOffset));
+      expect(fit.offsetY, inInclusiveRange(-maxPrintOffset, maxPrintOffset));
+    }
+  });
+
+  testWidgets('every garment allows chest logos, and switching keeps them', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 3000);
@@ -175,12 +238,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(preview().frontAdjustment.scale, 0.2);
 
-    // Placement on the other side is held to the new garment's limits too.
     await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
     await pickGarment('T-Shirt');
     final held = preview().frontAdjustment;
-    expect((held.scale, held.offsetX, held.offsetY), (0.5, 0.5, -0.5));
+    expect((held.scale, held.offsetX, held.offsetY), (0.2, 1, -1));
     expect(tester.takeException(), isNull);
   });
 
@@ -293,6 +355,44 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the sleeveless dress never keeps a sleeve measurement', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 3400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: UploadDesignScreen()));
+    await tester.pumpAndSettle();
+    Future<void> pick(Finder menu, String name) async {
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+    }
+
+    final garment = find.byKey(const ValueKey('garment_model_menu'));
+    final preset = find.ancestor(
+      of: find.text('Load PH Size Preset'),
+      matching: find.byType(DropdownButton<String>),
+    );
+    Finder measure(String label) =>
+        find.widgetWithText(TextField, '$label · M (cm)');
+    String value(String label) =>
+        tester.widget<TextField>(measure(label)).controller!.text;
+
+    await pick(preset, 'Tops & Tees');
+    expect(value('Sleeve'), '18.0');
+    await pick(garment, 'Sleeveless Dress');
+    expect(measure('Sleeve'), findsNothing);
+    expect(value('Chest'), '96.0', reason: 'other measurements stay');
+    await pick(preset, 'Tops & Tees');
+    expect(measure('Sleeve'), findsNothing);
+    await pick(garment, 'T-Shirt');
+    expect(value('Sleeve'), isEmpty, reason: 'nothing stale comes back');
+    expect(value('Chest'), '96.0');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('submit scrolls back to an off-screen field that is missing', (
     tester,
   ) async {
@@ -355,6 +455,11 @@ void main() {
     expect(
       find.text('Enter a price in whole pesos.').hitTestable(),
       findsOneWidget,
+    );
+    expect(
+      tester.getRect(field('Price')).top,
+      greaterThan(tester.getRect(find.byType(CustomScrollView)).top + 8),
+      reason: 'the top border and label are not cut off',
     );
     expect(tester.takeException(), isNull);
   });
@@ -488,6 +593,13 @@ void main() {
     expect(preview().frontArtworkBytes, isNot(same(original)));
     expect(preview().frontArtworkMimeType, 'image/png');
     expect(preview().shirtColorHex, '#102030');
+    // Trimmed to the logo, the dot and the word, which stay where they were.
+    var fit = preview().frontAdjustment;
+    expect(fit.scale, closeTo(82 / 200, 1e-6));
+    expect(fit.offsetX, closeTo(-0.05, 1e-6));
+    expect(fit.offsetY, closeTo(-0.055, 1e-6));
+    final sliders = tester.widgetList<Slider>(find.byType(Slider)).toList();
+    expect(sliders.first.value, closeTo(82 / 200, 1e-6));
 
     // A white graphic on the back must not turn the garment white.
     picked = 'graphic';

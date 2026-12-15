@@ -1529,7 +1529,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
     });
   }
 
-  /// Keeps the artwork fit: the graphic stays where it was on the mockup.
+  /// The graphic is trimmed, and the fit changes so it stays where it was.
   Future<void> _removeArtworkBackground({required bool front}) async {
     final image = (front ? _front : _back)!;
     final cleaned = await showArtworkBackgroundDialog(context, image.bytes);
@@ -1548,6 +1548,24 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       garmentColor: cleaned.garmentColor,
     );
     _setShirtColor(_colorToHex(cleaned.garmentColor));
+    setState(() {
+      _saveAdjustmentDraft();
+      final fit = (front ? _frontAdjustment : _backAdjustment).trimmed(
+        size: cleaned.size,
+        centerX: cleaned.centerX,
+        centerY: cleaned.centerY,
+        front: front,
+        gap: garmentModelForTemplate(_garmentTemplate).frontPrintGap,
+      );
+      if (front) {
+        _frontAdjustment = fit;
+      } else {
+        _backAdjustment = fit;
+      }
+      if (_adjustedSide == (front ? 'front' : 'back')) {
+        _loadAdjustmentDraft(fit);
+      }
+    });
   }
 
   void _loadAdjustmentDraft(PrintFitAdjustment adjustment) {
@@ -1626,9 +1644,12 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       if (_category == previousModel.defaultCategory) {
         _category = nextModel.defaultCategory;
       }
-      _frontAdjustment = _frontAdjustment.limitedTo(nextModel);
-      _backAdjustment = _backAdjustment.limitedTo(nextModel);
-      _loadAdjustmentDraft(_draftAdjustment.limitedTo(nextModel));
+      if (!nextModel.hasSleeves) {
+        _sizeChart = {
+          for (final MapEntry(key: size, value: spec) in _sizeChart.entries)
+            if (!spec.withoutSleeve.isEmpty) size: spec.withoutSleeve,
+        };
+      }
     });
   }
 
@@ -2080,12 +2101,11 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                           label: 'Pattern size',
                           value: _swatchScale,
                           resetValue: 1,
-                          min: selectedModel.minPrintScale,
+                          min: minPrintScale,
                           max: maxPrintScale,
                           // One step per centimetre.
                           divisions:
-                              ((maxPrintScale - selectedModel.minPrintScale) *
-                                      fabricTileCm)
+                              ((maxPrintScale - minPrintScale) * fabricTileCm)
                                   .round(),
                           valueLabel:
                               '${(_swatchScale * fabricTileCm).round()} cm',
@@ -2125,12 +2145,10 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                           label: 'Size',
                           value: _draftScale,
                           resetValue: 1,
-                          min: selectedModel.minPrintScale,
+                          min: minPrintScale,
                           max: maxPrintScale,
-                          divisions:
-                              ((maxPrintScale - selectedModel.minPrintScale) *
-                                      20)
-                                  .round(),
+                          divisions: ((maxPrintScale - minPrintScale) * 20)
+                              .round(),
                           valueLabel: '${(_draftScale * 100).round()}%',
                           onChanged: (value) =>
                               setState(() => _draftScale = value),
@@ -2139,10 +2157,9 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                           label: 'Horizontal position',
                           value: _draftOffsetX,
                           resetValue: 0,
-                          min: -selectedModel.maxPrintOffset,
-                          max: selectedModel.maxPrintOffset,
-                          divisions: (selectedModel.maxPrintOffset * 80)
-                              .round(),
+                          min: -maxPrintOffset,
+                          max: maxPrintOffset,
+                          divisions: (maxPrintOffset * 80).round(),
                           valueLabel: '${(_draftOffsetX * 100).round()}%',
                           onChanged: (value) =>
                               setState(() => _draftOffsetX = value),
@@ -2151,10 +2168,9 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                           label: 'Vertical position',
                           value: _draftOffsetY,
                           resetValue: 0,
-                          min: -selectedModel.maxPrintOffset,
-                          max: selectedModel.maxPrintOffset,
-                          divisions: (selectedModel.maxPrintOffset * 80)
-                              .round(),
+                          min: -maxPrintOffset,
+                          max: maxPrintOffset,
+                          divisions: (maxPrintOffset * 80).round(),
                           valueLabel: switch ((_draftOffsetY * 100).round()) {
                             > 0 && final up => '$up% up',
                             < 0 && final down => '${-down}% down',
@@ -2434,6 +2450,9 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                     ),
                     const SizedBox(height: 8),
                     _SizeChartBuilder(
+                      // Starts again from the chart, without its sleeves.
+                      key: ValueKey(selectedModel.hasSleeves),
+                      hasSleeves: selectedModel.hasSleeves,
                       initialChart: _sizeChart,
                       onChanged: (chart) => _sizeChart = chart,
                     ),
@@ -2499,6 +2518,8 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
     if (invalidFields.isNotEmpty) {
       await Scrollable.ensureVisible(
         invalidFields.first.context,
+        // Leaves room above the field, or its border is cut off.
+        alignment: 0.1,
         duration: const Duration(milliseconds: 300),
       );
       return;
@@ -2554,10 +2575,13 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
 
 class _SizeChartBuilder extends StatefulWidget {
   const _SizeChartBuilder({
+    super.key,
+    required this.hasSleeves,
     required this.initialChart,
     required this.onChanged,
   });
 
+  final bool hasSleeves;
   final Map<String, GarmentSizeSpec> initialChart;
   final ValueChanged<Map<String, GarmentSizeSpec>> onChanged;
 
@@ -2567,12 +2591,12 @@ class _SizeChartBuilder extends StatefulWidget {
 
 class _SizeChartBuilderState extends State<_SizeChartBuilder> {
   static const _sizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
-  static const _measurements = [
+  late final _measurements = [
     ('Chest', 'chest'),
     ('Waist', 'waist'),
     ('Hips', 'hips'),
     ('Length', 'length'),
-    ('Sleeve', 'sleeve'),
+    if (widget.hasSleeves) ('Sleeve', 'sleeve'),
   ];
   static const _presets = {
     'Tops & Tees': {

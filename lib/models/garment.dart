@@ -1,9 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// Size and position of one side's artwork inside the garment's print box.
 ///
-/// The defaults fill the box. The limits depend on the garment; see
-/// [limitedTo].
+/// The defaults fill the box. The limits are [minPrintScale], [maxPrintScale]
+/// and [maxPrintOffset].
 class PrintFitAdjustment {
   const PrintFitAdjustment({
     this.scale = 1,
@@ -20,12 +22,34 @@ class PrintFitAdjustment {
   /// Vertical shift as a fraction of the print box height.
   final double offsetY;
 
-  /// The same placement, held to what [model] allows.
-  PrintFitAdjustment limitedTo(GarmentModelOption model) => PrintFitAdjustment(
-    scale: scale.clamp(model.minPrintScale, maxPrintScale),
-    offsetX: offsetX.clamp(-model.maxPrintOffset, model.maxPrintOffset),
-    offsetY: offsetY.clamp(-model.maxPrintOffset, model.maxPrintOffset),
-  );
+  /// The placement that keeps a graphic where it is after its image is trimmed
+  /// to [size] of the old one, around ([centerX], [centerY]), all from 0 to 1.
+  /// Held to the limits, so a tiny or far-off graphic may still grow or move.
+  ///
+  /// [gap] is the garment's [GarmentModelOption.frontPrintGap].
+  PrintFitAdjustment trimmed({
+    required double size,
+    required double centerX,
+    required double centerY,
+    required bool front,
+    double gap = 0,
+  }) {
+    var middle = offsetX;
+    if (front && gap > 0) {
+      final beside = math.max(offsetX.abs(), gap + scale / 2);
+      middle = offsetX < 0 ? -beside : beside;
+    }
+    // Seen from behind, the image's right side is the garment's left.
+    final right = (centerX - 0.5) * (front ? 1 : -1);
+    return PrintFitAdjustment(
+      scale: (scale * size).clamp(minPrintScale, maxPrintScale),
+      offsetX: (middle + scale * right).clamp(-maxPrintOffset, maxPrintOffset),
+      offsetY: (offsetY + scale * (0.5 - centerY)).clamp(
+        -maxPrintOffset,
+        maxPrintOffset,
+      ),
+    );
+  }
 }
 
 /// A designer's measurements for one size. `null` means not given.
@@ -60,6 +84,12 @@ class GarmentSizeSpec {
     'length': length,
     'sleeve': sleeve,
   };
+
+  /// The same size for a garment without sleeves.
+  GarmentSizeSpec get withoutSleeve =>
+      GarmentSizeSpec(chest: chest, waist: waist, hips: hips, length: length);
+
+  bool get isEmpty => toJson().values.every((value) => value == null);
 }
 
 /// A design as shoppers see it: catalog details plus what the 3D view needs.
@@ -200,8 +230,12 @@ String formatPeso(int amount) {
 double? _sizeNumber(Object? value) =>
     value is num ? value.toDouble() : double.tryParse('$value');
 
-/// The largest print size for every garment; also a database check on `designs`.
+// Print limits for every garment; also database checks on `designs`.
+const minPrintScale = 0.2;
 const maxPrintScale = 2.0;
+
+/// The furthest a print may move from the centre, in either direction.
+const maxPrintOffset = 1.0;
 
 /// Width of one fabric repeat at print size `1`, in centimetres. Keep in step
 /// with `FABRIC_TILE` in `web/tryon/index.html`.
@@ -215,8 +249,9 @@ class GarmentModelOption {
     required this.description,
     required this.defaultCategory,
     this.womenOnly = false,
-    this.smallLogos = false,
     this.fabricPattern = false,
+    this.hasSleeves = true,
+    this.frontPrintGap = 0,
   });
 
   /// The value saved as `designs.garment_template`.
@@ -228,21 +263,17 @@ class GarmentModelOption {
   /// Whether the upload form locks the gender target to women.
   final bool womenOnly;
 
-  /// Allows prints small and far enough to the side for a chest logo.
-  final bool smallLogos;
-
   /// Can be covered in one repeating fabric image instead of front and back
   /// artwork. The image is saved as both sides, and the front print size sets
   /// the pattern size: see [fabricTileCm].
   final bool fabricPattern;
 
-  // The widest limits are also database checks on `designs`.
+  /// Whether its size chart has a sleeve measurement.
+  final bool hasSleeves;
 
-  /// The smallest print size this garment allows.
-  double get minPrintScale => smallLogos ? 0.2 : 0.5;
-
-  /// The furthest a print may move from the centre, in either direction.
-  double get maxPrintOffset => smallLogos ? 1 : 0.5;
+  /// How far front prints stay from the centre line, in print box widths. Keep
+  /// in step with `beside` in `web/tryon/index.html`.
+  final double frontPrintGap;
 }
 
 /// Bundled 3D garment models designers can choose from when creating designs.
@@ -258,21 +289,19 @@ const availableGarmentModels = <GarmentModelOption>[
     label: 'Polo Shirt',
     description: 'Fold-down collar with a three-button placket',
     defaultCategory: 'Polo Shirts',
-    smallLogos: true,
   ),
   GarmentModelOption(
     template: 'button_down_polo',
     label: 'Button-Down Polo',
     description: 'Buttons to the hem; front art sits beside them',
     defaultCategory: 'Polo Shirts',
-    smallLogos: true,
+    frontPrintGap: 0.022 / 0.13,
   ),
   GarmentModelOption(
     template: 'hoodie',
     label: 'Hoodie',
     description: 'Pullover with a hood and front pocket',
     defaultCategory: 'Hoodies',
-    smallLogos: true,
   ),
   GarmentModelOption(
     template: 'crop_top',
@@ -287,7 +316,6 @@ const availableGarmentModels = <GarmentModelOption>[
     description: 'Women’s short-sleeve A-line, above the knee',
     defaultCategory: 'Dresses',
     womenOnly: true,
-    smallLogos: true,
     fabricPattern: true,
   ),
   GarmentModelOption(
@@ -296,7 +324,7 @@ const availableGarmentModels = <GarmentModelOption>[
     description: 'Women’s sleeveless A-line, above the knee',
     defaultCategory: 'Dresses',
     womenOnly: true,
-    smallLogos: true,
+    hasSleeves: false,
     fabricPattern: true,
   ),
 ];
