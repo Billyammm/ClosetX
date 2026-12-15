@@ -121,6 +121,6 @@ test('fabric prints right-side up on both dresses, front and back', () => {
       total[side] += Math.abs(area);
       if (rise < 0) down[side] += Math.abs(area);
     }
-    for (const side of ['front', 'back']) assert.ok(down[side] / total[side] > .9, `${name} ${side}`);
+    for (const side of ['front', 'back']) assert.ok(down[side] / total[side] > .97, `${name} ${side}`);
   }
 });

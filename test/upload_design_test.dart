@@ -684,6 +684,7 @@ void main() {
       picked = 'back';
       await tester.tap(find.text('Add Back'));
       await settleArtwork(tester, until: find.text('Back · tap to replace'));
+      await settleArtwork(tester);
       expect(enabled(tester), isTrue);
       await tester.tap(camera);
       await tester.pumpAndSettle();
@@ -694,6 +695,34 @@ void main() {
       expect(query(view)['back'], '/tryon/preview/back.png');
       expect(find.text('Your design'), findsOne);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('waits for the colour match', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Add Front'));
+      await settleArtwork(tester, until: find.text('Front · tap to replace'));
+      await settleArtwork(tester);
+      expect(enabled(tester), isTrue);
+
+      // Adding artwork runs this same match. Image decoding only finishes in
+      // real time, so it is still running after a plain pump.
+      final match = find.text('Match colour to artwork');
+      await tester.enterText(
+        find.widgetWithText(TextField, '#A03050'),
+        '#FFFFFF',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.tap(match);
+      await tester.tap(match);
+      await tester.pump();
+      expect(enabled(tester), isFalse);
+
+      await settleArtwork(tester);
+      expect(enabled(tester), isTrue);
+      await tester.tap(camera);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TryOnView>(inCamera).shirtColorHex, '#A03050');
     });
 
     testWidgets('opens with the unsaved graphics and keeps the form', (

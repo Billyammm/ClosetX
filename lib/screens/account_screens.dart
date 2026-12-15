@@ -1485,6 +1485,9 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   /// On garments that allow it, cover the cloth in [_swatch] instead of
   /// printing front and back artwork.
   bool _useFabric = true;
+
+  /// Colour matches still running. Two can overlap: front, then back artwork.
+  int _colorMatches = 0;
   DesignImage? _swatch;
   String? _swatchPreviewUrl;
   double _swatchScale = 1;
@@ -1731,6 +1734,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       _setShirtColor(_colorToHex(garmentColor));
       return;
     }
+    setState(() => _colorMatches++);
     try {
       final color = await dominantArtworkColor(artworkBytes);
       if (!mounted) return;
@@ -1749,6 +1753,8 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
           'Could not detect the artwork colour. Choose a colour manually.',
         );
       }
+    } finally {
+      if (mounted) setState(() => _colorMatches--);
     }
   }
 
@@ -1931,7 +1937,9 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                 Wrap(
                   children: [
                     TextButton.icon(
-                      onPressed: front == null && back == null
+                      // The camera keeps the colour it opens with.
+                      onPressed:
+                          (front == null && back == null) || _colorMatches > 0
                           ? null
                           : _previewInCamera,
                       icon: const Icon(Icons.camera_alt_outlined, size: 18),
