@@ -23,7 +23,7 @@ Stack: Flutter 3.47.9 / Dart `^3.8.0`; Supabase (Auth, Postgres + RLS, Storage, 
 | `web/tryon/index.html`, `shirt.glb`, `crop_top_women.glb`, `polo.glb`, `button_down_polo.glb`, `hoodie.glb`, `dress.glb`, `dress_sleeveless.glb` | three.js + MediaPipe runtime; try-on visuals and behavior | Try-on changes (not the Flutter app) |
 | `supabase/migrations/*.sql` | Schema, timestamp order. Base is `20261006000000`; later files are additive | Schema changes. Read the newest first for current shape, base for origin |
 | `supabase/functions/*/index.ts` | 5 Edge Functions: login (`login-with-lockout`, which no longer locks anyone), password reset, designer application review, admin removal functions (sign-up uses Supabase Auth directly) | Auth/admin/server logic |
-| `admin-dashboard/` | Separate static dashboard (`VERSION` 1.2.8), own Supabase client, admin moderation/charts | Dashboard changes |
+| `admin-dashboard/` | Separate static dashboard (`VERSION` 1.2.9), own Supabase client, admin moderation/charts | Dashboard changes |
 | `scripts/install-latest-app.ps1` / `.cmd` | Release installer that rebuilds and installs the signed APK | Android updates |
 | `scripts/serve-web.mjs` | Serves a finished `build/web` at http://localhost:8080 | Checking a release web build |
 | `.github/workflows/*` | `web-deploy.yml` (main → Vercel) and `android-release.yml` (`v*` tag → signed APK + GitHub Release) | CI/deploy changes |
