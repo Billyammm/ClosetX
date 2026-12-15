@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:closetx/screens/account_screens.dart';
@@ -18,9 +19,17 @@ class _FakeSessionStore extends SessionStore {
   Object? failure = _wrong;
   int logins = 0;
 
+  /// Set to hold the server's reply back until completed.
+  Completer<void>? reply;
+
   @override
-  Future<void> signIn({required String email, required String password}) async {
+  Future<void> signIn({
+    required String email,
+    required String password,
+    bool Function()? isAbandoned,
+  }) async {
     logins++;
+    await reply?.future;
     if (failure case final failure?) throw failure;
   }
 }
@@ -88,6 +97,83 @@ void main() {
       (request) => throw ClientException('Failed to fetch', request.url),
     );
     expect(offline.status, 0);
+  });
+
+  // The real sign-in code, with a hook that runs while each request is open.
+  Future<(SessionStore, List<String>)> slowLogin({
+    void Function(String path)? during,
+    bool Function()? isAbandoned,
+  }) async {
+    final paths = <String>[];
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'anon-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient((request) async {
+        final path = request.url.path.split('/').last;
+        paths.add(path);
+        during?.call(path);
+        final body = switch (path) {
+          'login-with-lockout' => {'accessToken': 'a', 'refreshToken': 'r'},
+          'token' => {
+            'access_token': 'a',
+            'refresh_token': 'r',
+            'token_type': 'bearer',
+            'expires_in': 3600,
+            'user': {
+              'id': 'u1',
+              'aud': 'authenticated',
+              'email': 'ana@example.com',
+              'created_at': '2027-01-01T00:00:00Z',
+              'app_metadata': <String, dynamic>{},
+              'user_metadata': <String, dynamic>{},
+            },
+          },
+          _ => <String, dynamic>{},
+        };
+        return Response(
+          jsonEncode(body),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    final store = SessionStore(client: client);
+    addTearDown(() async {
+      store.dispose();
+      await client.dispose();
+    });
+    var signedIn = false;
+    store.addListener(() => signedIn |= store.isSignedIn);
+    await store.signIn(
+      email: 'ana@example.com',
+      password: 'secret1',
+      isAbandoned: isAbandoned,
+    );
+    // Let the auth events arrive.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(signedIn, store.isSignedIn, reason: 'must not flash as signed in');
+    expect(client.auth.currentSession != null, store.isSignedIn);
+    return (store, paths);
+  }
+
+  test('a login that is not abandoned signs in', () async {
+    final (store, paths) = await slowLogin(isAbandoned: () => false);
+    expect(store.isSignedIn, isTrue);
+    expect(paths, isNot(contains('logout')));
+  });
+
+  test('a login abandoned at either step signs nobody in', () async {
+    for (final step in ['login-with-lockout', 'token']) {
+      var abandoned = false;
+      final (store, paths) = await slowLogin(
+        during: (path) => abandoned |= path == step,
+        isAbandoned: () => abandoned,
+      );
+      expect(store.isSignedIn, isFalse, reason: step);
+      expect(paths.contains('token'), step == 'token');
+      expect(paths.contains('logout'), step == 'token');
+    }
   });
 
   final email = find.widgetWithText(TextFormField, 'Email address');
@@ -274,5 +360,57 @@ void main() {
     await tester.pump();
     expect(waiting, findsOne);
     await wait(tester, 15);
+  });
+
+  for (final wrongPassword in [true, false]) {
+    final outcome = wrongPassword ? 'failed' : 'successful';
+    testWidgets('a slow $outcome login does not disturb the reset form', (
+      tester,
+    ) async {
+      await open(tester);
+      final reply = session.reply = Completer<void>();
+      if (!wrongPassword) session.failure = null;
+      await logIn(tester);
+      expect(find.byType(CircularProgressIndicator), findsOne);
+
+      final forgot = find.widgetWithText(TextButton, 'Forgot password?');
+      await tester.ensureVisible(forgot);
+      await tester.tap(forgot);
+      await tester.pump();
+      // The reset form is usable at once, not stuck behind the old login.
+      final send = find.widgetWithText(FilledButton, 'Send reset link');
+      expect(tester.widget<FilledButton>(send).onPressed, isNotNull);
+
+      reply.complete();
+      await tester.pumpAndSettle();
+      expect(continued, 0);
+      expect(send, findsOne);
+      expect(find.byType(SnackBar), findsNothing);
+
+      await tester.ensureVisible(find.text('Back to sign in'));
+      await tester.tap(find.text('Back to sign in'));
+      await tester.pumpAndSettle();
+      expect(error, findsNothing);
+      expect(isRed(tester, email), isFalse);
+
+      // The ignored reply did not count towards the cooldown.
+      session
+        ..reply = null
+        ..failure = _wrong;
+      await tester.enterText(password, 'secret1');
+      await logIn(tester, times: 2);
+      expect(loginButton, findsOne);
+    });
+  }
+
+  testWidgets('closing the screen during a slow login is safe', (tester) async {
+    await open(tester);
+    final reply = session.reply = Completer<void>();
+    await logIn(tester);
+    await tester.pumpWidget(const SizedBox());
+    reply.complete();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(continued, 0);
   });
 }

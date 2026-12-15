@@ -38,7 +38,11 @@ class SessionStore extends ChangeNotifier {
     client ??= supabaseClient;
     if (client == null) return;
     _authSubscription = client.auth.onAuthStateChange.listen(
-      (state) => _syncUser(state.session?.user),
+      (state) {
+        // An abandoned login, about to be undone by signIn.
+        if (_loginAbandoned?.call() ?? false) return;
+        _syncUser(state.session?.user);
+      },
       // A token refresh during a network switch; Supabase retries it itself.
       onError: (Object error) => debugPrint('Auth refresh failed: $error'),
     );
@@ -48,6 +52,7 @@ class SessionStore extends ChangeNotifier {
   final ClosetXRepository _repository;
   final SupabaseClient? _testClient;
   StreamSubscription<AuthState>? _authSubscription;
+  bool Function()? _loginAbandoned;
   String? _userId;
   UserProfile? _profile;
   Brand? _brand;
@@ -196,7 +201,14 @@ class SessionStore extends ChangeNotifier {
     return client;
   }
 
-  Future<void> signIn({required String email, required String password}) async {
+  /// Signs in. When [isAbandoned] turns true before the login finishes (the
+  /// person moved on to "Forgot password?"), it is dropped and nobody is
+  /// signed in, since a new session makes the app leave the login screen.
+  Future<void> signIn({
+    required String email,
+    required String password,
+    bool Function()? isAbandoned,
+  }) async {
     final FunctionResponse response;
     try {
       response = await _client.functions.invoke(
@@ -220,7 +232,17 @@ class SessionStore extends ChangeNotifier {
     if (accessToken is! String || refreshToken is! String) {
       throw const AuthException('Invalid email or password');
     }
-    await _client.auth.setSession(refreshToken);
+    if (isAbandoned?.call() ?? false) return;
+    _loginAbandoned = isAbandoned;
+    try {
+      await _client.auth.setSession(refreshToken);
+      if (isAbandoned?.call() ?? false) {
+        await signOut();
+        return;
+      }
+    } finally {
+      _loginAbandoned = null;
+    }
     await _syncUser(_client.auth.currentUser);
     await ensureProfileLoaded();
   }

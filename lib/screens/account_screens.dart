@@ -173,6 +173,7 @@ class _LoginScreenState extends State<LoginScreen>
   bool _isBusy = false;
   bool _isForgotPassword = false;
   bool _isResetPassword = false;
+  int _loginAttempt = 0;
   int _wrongPasswords = 0;
   int _cooldown = 0;
   Timer? _cooldownTimer;
@@ -442,6 +443,9 @@ class _LoginScreenState extends State<LoginScreen>
                       // Never disabled, even while logging in or waiting.
                       TextButton(
                         onPressed: () => setState(() {
+                          // Drops a login that is still waiting for a reply.
+                          _loginAttempt++;
+                          _isBusy = false;
                           _isForgotPassword = true;
                           _passwordError = null;
                           _passwordController.clear();
@@ -611,6 +615,9 @@ class _LoginScreenState extends State<LoginScreen>
     }
     if (!_formKey.currentState!.validate()) return;
     final session = SessionScope.of(context);
+    final attempt = ++_loginAttempt;
+    // Not when the screen closes: it closes on every successful login.
+    bool isAbandoned() => attempt != _loginAttempt;
     setState(() => _isBusy = true);
     try {
       final email = _emailController.text.trim();
@@ -648,12 +655,17 @@ class _LoginScreenState extends State<LoginScreen>
           return;
         }
       } else {
-        await session.signIn(email: email, password: password);
+        await session.signIn(
+          email: email,
+          password: password,
+          isAbandoned: isAbandoned,
+        );
+        if (isAbandoned()) return;
         _wrongPasswords = 0;
       }
       if (mounted) widget.onContinue();
     } catch (error) {
-      if (mounted) {
+      if (mounted && !isAbandoned()) {
         if (error is LoginFailure && error.status == 401) {
           _onWrongPassword(_friendlyError(error));
         } else {
@@ -668,7 +680,7 @@ class _LoginScreenState extends State<LoginScreen>
         }
       }
     } finally {
-      if (mounted) setState(() => _isBusy = false);
+      if (mounted && !isAbandoned()) setState(() => _isBusy = false);
     }
   }
 }
