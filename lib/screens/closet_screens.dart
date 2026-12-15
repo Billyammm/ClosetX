@@ -632,6 +632,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   const SizedBox(height: 18),
                   _SizeGuideCard(
                     sizeChart: garment.sizeChart,
+                    hasSleeves: garmentModelForTemplate(
+                      garment.garmentTemplate,
+                    ).hasSleeves,
                     selectedSize: _selectedSize,
                     useInches: _useInches,
                     recommendation: _sizeRecommendation,
@@ -824,6 +827,7 @@ class _DetailBadge extends StatelessWidget {
 class _SizeGuideCard extends StatelessWidget {
   const _SizeGuideCard({
     required this.sizeChart,
+    required this.hasSleeves,
     required this.selectedSize,
     required this.useInches,
     required this.recommendation,
@@ -833,6 +837,7 @@ class _SizeGuideCard extends StatelessWidget {
   });
 
   final Map<String, GarmentSizeSpec> sizeChart;
+  final bool hasSleeves;
   final String selectedSize;
   final bool useInches;
   final SizeRecommendation? recommendation;
@@ -925,10 +930,11 @@ class _SizeGuideCard extends StatelessWidget {
                   label: 'Length',
                   value: _measurement(spec?.length),
                 ),
-                _SizeMeasurement(
-                  label: 'Sleeve',
-                  value: _measurement(spec?.sleeve),
-                ),
+                if (hasSleeves && spec?.sleeve != null)
+                  _SizeMeasurement(
+                    label: 'Sleeve',
+                    value: _measurement(spec?.sleeve),
+                  ),
               ],
             ),
           const SizedBox(height: 10),

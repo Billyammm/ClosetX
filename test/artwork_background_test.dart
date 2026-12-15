@@ -10,6 +10,13 @@ import 'fixtures/shirt_mockup.dart';
 bool _kept(ArtworkRaster art, Uint8List removed, int x, int y) =>
     removed[y * art.width + x] == 0;
 
+/// Whether the trimmed [cleaned] image shows this point of the 200 px original.
+bool _shows(ArtworkRaster cleaned, CleanedArtwork result, int x, int y) {
+  final left = (result.centerX * 200 - cleaned.width / 2).round();
+  final top = (result.centerY * 200 - cleaned.height / 2).round();
+  return cleaned.isVisible((y - top) * cleaned.width + x - left);
+}
+
 void main() {
   group('mockup detection', () {
     test('finds a shirt on a transparent or solid background', () {
@@ -126,6 +133,30 @@ void main() {
     });
   });
 
+  group('trimming', () {
+    test('keeps the proportions and centres the graphic', () {
+      final art = TestArt(ArtworkRaster(200, 100, Uint8List(200 * 100 * 4)))
+        ..fill(0, 10, 20, 40, 0xFF0000);
+      final trim = trimMargins(art.raster);
+      expect((trim.art.width, trim.art.height), (80, 40));
+      expect((trim.size, trim.centerX, trim.centerY), (0.4, 0.05, 0.3));
+      expect(
+        [
+          for (final x in [29, 30, 49, 50]) trim.art.isVisible(39 * 80 + x),
+        ],
+        [false, true, true, false],
+      );
+    });
+
+    test('leaves an empty image and a full one alone', () {
+      expect(trimMargins(blankArt().raster).size, 1);
+      final full = blankArt()..fill(0, 0, 200, 200, 0x00FF00);
+      final trim = trimMargins(full.raster);
+      expect((trim.art.width, trim.size, trim.centerX), (200, 1, 0.5));
+      expect(trim.art.rgba, full.raster.rgba);
+    });
+  });
+
   testWidgets('Use graphic asks first when the shirt is still there', (
     tester,
   ) async {
@@ -160,14 +191,14 @@ void main() {
     expect(warning, findsNothing);
     expect(result!.garmentColor, const Color(0xFF000000 | mockupFabric));
     var cleaned = (await tester.runAsync(() => decodeArtwork(result!.png)))!;
-    expect(cleaned.isVisible(85 * 200 + 100), isTrue, reason: 'logo');
-    expect(cleaned.isVisible(150 * 200 + 25), isFalse, reason: 'shirt');
+    expect(_shows(cleaned, result!, 100, 85), isTrue, reason: 'logo');
+    expect(_shows(cleaned, result!, 65, 85), isFalse, reason: 'shirt');
 
     await tap('open');
     await tap('Use graphic');
     await tap('Use anyway');
     cleaned = (await tester.runAsync(() => decodeArtwork(result!.png)))!;
-    expect(cleaned.isVisible(150 * 200 + 25), isTrue, reason: 'shirt kept');
+    expect(_shows(cleaned, result!, 25, 150), isTrue, reason: 'shirt kept');
   });
 
   testWidgets('dialog erases on tap, undoes, and returns the result', (
@@ -232,10 +263,11 @@ void main() {
     await settleArtwork(tester);
     expect(result!.garmentColor, const Color(0xFF000000 | mockupFabric));
     final cleaned = (await tester.runAsync(() => decodeArtwork(result!.png)))!;
-    expect((cleaned.width, cleaned.height), (200, 200), reason: 'not cropped');
-    expect(cleaned.isVisible(85 * 200 + 100), isTrue);
-    expect(cleaned.isVisible(150 * 200 + 25), isFalse);
-    expect(cleaned.isVisible(170 * 200 + 100), isTrue, reason: 'lines kept');
-    expect(cleaned.isVisible(131 * 200 + 101), isFalse, reason: 'tapped');
+    expect(cleaned.width, lessThan(200), reason: 'trimmed');
+    expect(cleaned.width, cleaned.height, reason: 'proportions kept');
+    expect(_shows(cleaned, result!, 100, 85), isTrue);
+    expect(_shows(cleaned, result!, 40, 150), isFalse);
+    expect(_shows(cleaned, result!, 100, 170), isTrue, reason: 'lines kept');
+    expect(_shows(cleaned, result!, 101, 131), isFalse, reason: 'tapped');
   });
 }

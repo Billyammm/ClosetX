@@ -7,8 +7,15 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../utils/artwork_background.dart';
 
-/// Cleaned artwork as PNG bytes, plus the garment colour that was removed.
-typedef CleanedArtwork = ({Uint8List png, Color garmentColor});
+/// Cleaned and trimmed artwork as PNG bytes, the garment colour that was
+/// removed, and where the trimmed part was: see [trimMargins].
+typedef CleanedArtwork = ({
+  Uint8List png,
+  Color garmentColor,
+  double size,
+  double centerX,
+  double centerY,
+});
 
 /// Lets a designer cut their graphic out of a garment mockup. Returns null when
 /// they cancel.
@@ -250,11 +257,16 @@ class _ArtworkBackgroundDialogState extends State<_ArtworkBackgroundDialog> {
 
   void _use() => _run(() async {
     final step = _steps.last;
-    final png = await step.source.without(step.removal.removed).toPng();
+    final trim = trimMargins(step.source.without(step.removal.removed));
+    final png = await trim.art.toPng();
     if (!mounted) return;
-    Navigator.of(
-      context,
-    ).pop((png: png, garmentColor: Color(0xFF000000 | step.removal.color)));
+    Navigator.of(context).pop((
+      png: png,
+      garmentColor: Color(0xFF000000 | step.removal.color),
+      size: trim.size,
+      centerX: trim.centerX,
+      centerY: trim.centerY,
+    ));
   });
 
   @override

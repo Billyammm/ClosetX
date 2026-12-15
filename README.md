@@ -423,7 +423,8 @@ the web and in a WebView on Android:
   back in the rest pose, so prints follow the cloth. It is cut off at each
   model's `zone` in `GARMENTS`, so it never reaches the collar, sleeves or hem.
   All-over patterns are not cut off. On a dress, the pattern follows a second UV
-  set that lays each panel flat, and the garment colour dyes it.
+  set that lays each panel flat, and the garment colour dyes it. The inside of a
+  skirt shows the same fabric, darker (`UNDERSIDE`).
   Transparent parts of uploaded artwork continue to show the shirt colour.
 - **MediaPipe Pose Landmarker** (`@mediapipe/tasks-vision`) tracks the body.
   Its 3D world landmarks are retargeted onto the rig: hips and chest turn and
@@ -457,8 +458,9 @@ and back (`front`/`back` in `GARMENTS`), stretched to fit it. Designers should
 upload a transparent PNG of the graphic only. If the upload looks like a whole
 garment or has a solid background, the form warns and offers **Remove shirt
 background** (`lib/utils/artwork_background.dart`): it clears the fabric and
-drawn seams on the device, keeps the graphic where it was, and sets the garment
-colour to the removed fabric. When the shirt sits on its own background, tapping
+drawn seams on the device, trims the empty margins, and sets the garment colour
+to the removed fabric. The size and position sliders change so the graphic stays
+where it was; one under 20% of the print box grows to 20%. When the shirt sits on its own background, tapping
 the shirt clears its colour too. It works on flat mockups, not photos with folds.
 Transparent parts of an image do not cover the shirt. The shirt colour is
 automatically matched to the most common visible artwork colour across the

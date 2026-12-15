@@ -135,6 +135,7 @@ const GARMENTS = {
     zoomOut: 1.4,
   },
 };
+const UNDERSIDE = 0.4; // brightness of the inside of a dress, next to its outside
 const FABRIC_TILE = 0.2; // metres across one swatch at 100% pattern size
 let activeGarment = GARMENTS['shirt.glb'];
 const DEFAULT_UNMATCHED_COLOR = '#F2F2F2'; // Legacy database default for an unmatched design.
@@ -301,7 +302,8 @@ vec4 closetxPrint(sampler2D tex, vec4 rect, vec4 zone, float u) {
   return printColor;
 }`)
     .replace('#include <map_fragment>', `#include <map_fragment>
-if (gl_FrontFacing) {
+// A dress is one layer of cloth, so its underside shows the fabric pattern too.
+if (gl_FrontFacing || (uFabric > 0.5 && uPatternMode > 0.5)) {
   vec4 printColor = vec4(0.0);
   if (uPatternMode < 0.5) {
     // The lining faces the other way; a back print must not show inside the collar.
@@ -330,7 +332,9 @@ if (gl_FrontFacing) {
     }
   }
   diffuseColor.rgb = mix(diffuseColor.rgb, printColor.rgb, printColor.a);
-}`);
+}
+// Little light gets under a skirt; at full brightness it glares, white most of all.
+if (uFabric > 0.5 && !gl_FrontFacing) diffuseColor.rgb *= ${UNDERSIDE.toFixed(2)};`);
 };
 
 // Map the artwork canvas to a torso print panel; adjustments scale around its centre.
