@@ -293,6 +293,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('submit scrolls back to an off-screen field that is missing', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final folder = Directory.systemTemp.createTempSync('closetx-submit');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final swatch = blankArt()..fill(0, 0, 40, 40, 0xA03050);
+    await tester.runAsync(
+      () async => File(
+        '${folder.path}/swatch.png',
+      ).writeAsBytesSync(await swatch.raster.toPng()),
+    );
+    const channel = MethodChannel('plugins.flutter.io/image_picker');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => '${folder.path}/swatch.png',
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const MaterialApp(home: UploadDesignScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('garment_model_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dress').last);
+    await tester.pumpAndSettle();
+    for (final label in ['Photo', 'Fabric']) {
+      await tester.ensureVisible(find.text('Add $label'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add $label'));
+      await settleArtwork(tester, until: find.text('$label · tap to replace'));
+    }
+
+    final list = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    Future<void> submit() async {
+      // The lazy parts above only report their real height once built.
+      for (var i = 0; i < 5; i++) {
+        list.position.jumpTo(list.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Design name').hitTestable(), findsNothing);
+      await tester.tap(find.text('Submit for review'));
+      await tester.pumpAndSettle();
+    }
+
+    Finder field(String label) => find.widgetWithText(TextFormField, label);
+
+    await submit();
+    expect(
+      find.text('Use at least 2 characters.').hitTestable(),
+      findsOneWidget,
+    );
+    expect(field('Design name').hitTestable(), findsOneWidget);
+
+    await tester.enterText(field('Design name'), 'Batik dress');
+    await submit();
+    expect(find.text('Use at least 2 characters.'), findsNothing);
+    expect(
+      find.text('Enter a price in whole pesos.').hitTestable(),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the preview stays above the fit sliders, which reset', (
     tester,
   ) async {

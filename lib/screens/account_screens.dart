@@ -2221,239 +2221,255 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             // preview would cover it.
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
-              sliver: SliverList.list(
-                children: [
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _shirtColorController,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(
-                            labelText: 'Custom colour',
-                            hintText: '#RRGGBB',
-                            prefixIcon: Icon(Icons.tag_rounded),
+              // Not a lazy list: that drops off-screen fields, and Submit would
+              // skip their checks.
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _shirtColorController,
+                            textCapitalization: TextCapitalization.characters,
+                            decoration: const InputDecoration(
+                              labelText: 'Custom colour',
+                              hintText: '#RRGGBB',
+                              prefixIcon: Icon(Icons.tag_rounded),
+                            ),
+                            onSubmitted: _setShirtColor,
                           ),
-                          onSubmitted: _setShirtColor,
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      IconButton.filledTonal(
-                        tooltip: 'Choose a custom garment colour',
-                        onPressed: _openColorPicker,
-                        icon: const Icon(Icons.colorize_rounded),
-                        style: IconButton.styleFrom(
-                          backgroundColor: Color(
-                            int.parse(_shirtColor.substring(1), radix: 16) +
-                                0xFF000000,
-                          ),
-                          foregroundColor: _contrastColor(
-                            Color(
+                        const SizedBox(width: 10),
+                        IconButton.filledTonal(
+                          tooltip: 'Choose a custom garment colour',
+                          onPressed: _openColorPicker,
+                          icon: const Icon(Icons.colorize_rounded),
+                          style: IconButton.styleFrom(
+                            backgroundColor: Color(
                               int.parse(_shirtColor.substring(1), radix: 16) +
                                   0xFF000000,
                             ),
+                            foregroundColor: _contrastColor(
+                              Color(
+                                int.parse(_shirtColor.substring(1), radix: 16) +
+                                    0xFF000000,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _fabricMode
-                        ? 'White keeps the fabric’s own colours. Any other colour dyes it.'
-                        : 'The garment colour follows the artwork automatically. Transparent pixels are ignored; a custom colour can be selected.',
-                    style: const TextStyle(color: muted, fontSize: 11),
-                  ),
-                  const SizedBox(height: 22),
-                  TextFormField(
-                    controller: _titleController,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(labelText: 'Design name'),
-                    validator: (value) {
-                      final title = value?.trim() ?? '';
-                      if (title.length < 2) return 'Use at least 2 characters.';
-                      if (title.length > 80) {
-                        return 'Keep it under 80 characters.';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _priceController,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Price',
-                      prefixText: '₱ ',
+                      ],
                     ),
-                    validator: (value) {
-                      final price = int.tryParse(value?.trim() ?? '');
-                      if (price == null || price < 0) {
-                        return 'Enter a price in whole pesos.';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('category-$_category'),
-                    initialValue: _category,
-                    decoration: const InputDecoration(labelText: 'Category'),
-                    items: [
-                      for (final category in _designCategories)
-                        DropdownMenuItem(
-                          value: category,
-                          child: Text(category),
-                        ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _category = value ?? _category),
-                  ),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('gender-$_womenOnly'),
-                    initialValue: _effectiveGender,
-                    decoration: InputDecoration(
-                      labelText: 'Gender target',
-                      helperText: _womenOnly
-                          ? '${garmentModelForTemplate(_garmentTemplate).label} is women only.'
-                          : null,
+                    const SizedBox(height: 4),
+                    Text(
+                      _fabricMode
+                          ? 'White keeps the fabric’s own colours. Any other colour dyes it.'
+                          : 'The garment colour follows the artwork automatically. Transparent pixels are ignored; a custom colour can be selected.',
+                      style: const TextStyle(color: muted, fontSize: 11),
                     ),
-                    items: const [
-                      DropdownMenuItem(value: 'women', child: Text('Women')),
-                      DropdownMenuItem(value: 'men', child: Text('Men')),
-                      DropdownMenuItem(value: 'unisex', child: Text('Unisex')),
-                    ],
-                    onChanged: _womenOnly
-                        ? null
-                        : (value) => setState(
-                            () => _genderTarget = value ?? _genderTarget,
-                          ),
-                  ),
-                  const SizedBox(height: 14),
-                  if (!_canUseFabric) ...[
-                    DropdownButtonFormField<String>(
-                      initialValue: _patternMode,
+                    const SizedBox(height: 22),
+                    TextFormField(
+                      controller: _titleController,
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
-                        labelText: 'Pattern mode',
+                        labelText: 'Design name',
+                      ),
+                      validator: (value) {
+                        final title = value?.trim() ?? '';
+                        if (title.length < 2) {
+                          return 'Use at least 2 characters.';
+                        }
+                        if (title.length > 80) {
+                          return 'Keep it under 80 characters.';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _priceController,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'Price',
+                        prefixText: '₱ ',
+                      ),
+                      validator: (value) {
+                        final price = int.tryParse(value?.trim() ?? '');
+                        if (price == null || price < 0) {
+                          return 'Enter a price in whole pesos.';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('category-$_category'),
+                      initialValue: _category,
+                      decoration: const InputDecoration(labelText: 'Category'),
+                      items: [
+                        for (final category in _designCategories)
+                          DropdownMenuItem(
+                            value: category,
+                            child: Text(category),
+                          ),
+                      ],
+                      onChanged: (value) =>
+                          setState(() => _category = value ?? _category),
+                    ),
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('gender-$_womenOnly'),
+                      initialValue: _effectiveGender,
+                      decoration: InputDecoration(
+                        labelText: 'Gender target',
+                        helperText: _womenOnly
+                            ? '${garmentModelForTemplate(_garmentTemplate).label} is women only.'
+                            : null,
                       ),
                       items: const [
+                        DropdownMenuItem(value: 'women', child: Text('Women')),
+                        DropdownMenuItem(value: 'men', child: Text('Men')),
                         DropdownMenuItem(
-                          value: 'chest_graphic',
-                          child: Text('Chest graphic'),
+                          value: 'unisex',
+                          child: Text('Unisex'),
+                        ),
+                      ],
+                      onChanged: _womenOnly
+                          ? null
+                          : (value) => setState(
+                              () => _genderTarget = value ?? _genderTarget,
+                            ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (!_canUseFabric) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: _patternMode,
+                        decoration: const InputDecoration(
+                          labelText: 'Pattern mode',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'chest_graphic',
+                            child: Text('Chest graphic'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'all_over_pattern',
+                            child: Text('All-over pattern'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'solid',
+                            child: Text('Solid fabric'),
+                          ),
+                        ],
+                        onChanged: (value) => setState(
+                          () => _patternMode = value ?? _patternMode,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    DropdownButtonFormField<String>(
+                      initialValue: _fitCut,
+                      decoration: const InputDecoration(labelText: 'Fit cut'),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'Fitted',
+                          child: Text('Fitted'),
                         ),
                         DropdownMenuItem(
-                          value: 'all_over_pattern',
-                          child: Text('All-over pattern'),
+                          value: 'Regular',
+                          child: Text('Regular'),
                         ),
                         DropdownMenuItem(
-                          value: 'solid',
-                          child: Text('Solid fabric'),
+                          value: 'Relaxed',
+                          child: Text('Relaxed'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Oversized',
+                          child: Text('Oversized'),
                         ),
                       ],
                       onChanged: (value) =>
-                          setState(() => _patternMode = value ?? _patternMode),
+                          setState(() => _fitCut = value ?? _fitCut),
                     ),
                     const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      initialValue: _impactTag,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Sustainability / impact tag',
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'Local small-batch piece',
+                          child: Text('Local small-batch piece'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'upcycled materials',
+                          child: Text('Upcycled materials'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'natural materials',
+                          child: Text('Natural materials'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'community made',
+                          child: Text('Community made'),
+                        ),
+                      ],
+                      onChanged: (value) =>
+                          setState(() => _impactTag = value ?? _impactTag),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Made to order'),
+                      subtitle: const Text(
+                        'Produced after a shopper makes an inquiry.',
+                      ),
+                      value: _isMadeToOrder,
+                      onChanged: (value) =>
+                          setState(() => _isMadeToOrder = value),
+                    ),
+                    const SizedBox(height: 8),
+                    _SizeChartBuilder(
+                      initialChart: _sizeChart,
+                      onChanged: (chart) => _sizeChart = chart,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _descriptionController,
+                      minLines: 3,
+                      maxLines: 6,
+                      decoration: const InputDecoration(
+                        labelText: 'Description (optional)',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    FilledButton.icon(
+                      onPressed: _isUploading ? null : _submit,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: ink,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 52),
+                      ),
+                      icon: _isUploading
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.cloud_upload_outlined),
+                      label: Text(
+                        _isUploading ? 'Uploading…' : 'Submit for review',
+                      ),
+                    ),
                   ],
-                  DropdownButtonFormField<String>(
-                    initialValue: _fitCut,
-                    decoration: const InputDecoration(labelText: 'Fit cut'),
-                    items: const [
-                      DropdownMenuItem(value: 'Fitted', child: Text('Fitted')),
-                      DropdownMenuItem(
-                        value: 'Regular',
-                        child: Text('Regular'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'Relaxed',
-                        child: Text('Relaxed'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'Oversized',
-                        child: Text('Oversized'),
-                      ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _fitCut = value ?? _fitCut),
-                  ),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: _impactTag,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Sustainability / impact tag',
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'Local small-batch piece',
-                        child: Text('Local small-batch piece'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'upcycled materials',
-                        child: Text('Upcycled materials'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'natural materials',
-                        child: Text('Natural materials'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'community made',
-                        child: Text('Community made'),
-                      ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _impactTag = value ?? _impactTag),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Made to order'),
-                    subtitle: const Text(
-                      'Produced after a shopper makes an inquiry.',
-                    ),
-                    value: _isMadeToOrder,
-                    onChanged: (value) =>
-                        setState(() => _isMadeToOrder = value),
-                  ),
-                  const SizedBox(height: 8),
-                  _SizeChartBuilder(
-                    initialChart: _sizeChart,
-                    onChanged: (chart) => _sizeChart = chart,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _descriptionController,
-                    minLines: 3,
-                    maxLines: 6,
-                    decoration: const InputDecoration(
-                      labelText: 'Description (optional)',
-                      alignLabelWithHint: true,
-                    ),
-                  ),
-                  const SizedBox(height: 22),
-                  FilledButton.icon(
-                    onPressed: _isUploading ? null : _submit,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: ink,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 52),
-                    ),
-                    icon: _isUploading
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.cloud_upload_outlined),
-                    label: Text(
-                      _isUploading ? 'Uploading…' : 'Submit for review',
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ],
@@ -2463,7 +2479,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   }
 
   Future<void> _submit() async {
-    final formValid = _formKey.currentState!.validate();
+    final invalidFields = _formKey.currentState!.validateGranularly();
     final thumbnail = _thumbnail;
     final front = _fabricMode ? _swatch : _front;
     final back = _fabricMode ? _swatch : _back;
@@ -2480,7 +2496,13 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       );
       return;
     }
-    if (!formValid) return;
+    if (invalidFields.isNotEmpty) {
+      await Scrollable.ensureVisible(
+        invalidFields.first.context,
+        duration: const Duration(milliseconds: 300),
+      );
+      return;
+    }
 
     final session = SessionScope.of(context);
     final userId = session.userId, brand = session.brand;
