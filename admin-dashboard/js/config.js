@@ -26,6 +26,18 @@ async function isClosetXAdmin() {
     return data === true;
 }
 
+async function edgeFunctionErrorMessage(error) {
+    if (error?.context instanceof Response) {
+        try {
+            const body = await error.context.clone().json();
+            if (typeof body?.error === 'string' && body.error) return body.error;
+        } catch (parseError) {
+            console.warn('Could not read the Edge Function error response:', parseError);
+        }
+    }
+    return error?.message || String(error);
+}
+
 async function logout() {
     if (!window.confirm('Are you sure you want to sign out?')) return;
 

@@ -138,18 +138,6 @@ function clearDashboardError() {
     document.getElementById('dashboard-error')?.classList.add('hidden');
 }
 
-async function edgeFunctionErrorMessage(error) {
-    if (error?.context instanceof Response) {
-        try {
-            const body = await error.context.clone().json();
-            if (typeof body?.error === 'string' && body.error) return body.error;
-        } catch (parseError) {
-            console.warn('Could not read the Edge Function error response:', parseError);
-        }
-    }
-    return error?.message || String(error);
-}
-
 function updateAdminIdentity(session) {
     const email = session?.user?.email || 'Administrator';
     const initials = email.split('@')[0].split(/[._-]/).filter(Boolean).slice(0, 2)
