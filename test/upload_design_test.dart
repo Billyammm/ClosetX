@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:closetx/models/garment.dart';
 import 'package:closetx/screens/account_screens.dart';
+import 'package:closetx/screens/tryon_screen.dart';
 import 'package:closetx/widgets/tryon_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -631,5 +632,181 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(preview().shirtColorHex, '#F3F3F3');
+  });
+
+  group('Preview in Camera', () {
+    final camera = find.widgetWithText(TextButton, 'Camera');
+    final inCamera = find.descendant(
+      of: find.byType(TryOnScreen),
+      matching: find.byType(TryOnView),
+    );
+    late String picked;
+
+    Future<void> open(WidgetTester tester, {double width = 800}) async {
+      tester.view.physicalSize = Size(width, 3400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final folder = Directory.systemTemp.createTempSync('closetx-camera');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      await tester.runAsync(() async {
+        for (final (name, color) in [('front', 0xA03050), ('back', 0x3050A0)]) {
+          final art = blankArt()..fill(80, 70, 40, 30, color);
+          File(
+            '${folder.path}/$name.png',
+          ).writeAsBytesSync(await art.raster.toPng());
+        }
+      });
+      picked = 'front';
+      const channel = MethodChannel('plugins.flutter.io/image_picker');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => '${folder.path}/$picked.png',
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(const MaterialApp(home: UploadDesignScreen()));
+      await tester.pumpAndSettle();
+    }
+
+    bool enabled(WidgetTester tester) =>
+        tester.widget<TextButton>(camera).onPressed != null;
+
+    Map<String, String> query(TryOnView view) =>
+        Uri.parse(view.src).queryParameters;
+
+    testWidgets('stays off until there is artwork', (tester) async {
+      await open(tester, width: 360);
+      expect(find.bySemanticsLabel('Preview in Camera'), findsOne);
+      expect(enabled(tester), isFalse);
+
+      // Back artwork alone is enough.
+      picked = 'back';
+      await tester.tap(find.text('Add Back'));
+      await settleArtwork(tester, until: find.text('Back · tap to replace'));
+      expect(enabled(tester), isTrue);
+      await tester.tap(camera);
+      await tester.pumpAndSettle();
+      final view = tester.widget<TryOnView>(inCamera);
+      expect(view.frontArtworkBytes, isNull);
+      expect(query(view)['front'], isEmpty);
+      expect(view.backArtworkBytes, isNotNull);
+      expect(query(view)['back'], '/tryon/preview/back.png');
+      expect(find.text('Your design'), findsOne);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('opens with the unsaved graphics and keeps the form', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('garment_model_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hoodie').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add Front'));
+      await settleArtwork(tester, until: find.text('Front · tap to replace'));
+      picked = 'back';
+      await tester.tap(find.text('Add Back'));
+      await settleArtwork(tester, until: find.text('Back · tap to replace'));
+      await settleArtwork(tester);
+      final title = find.widgetWithText(TextFormField, 'Design name');
+      await tester.enterText(title, 'Sunset hoodie');
+
+      void slide(int index, double value) => tester
+          .widget<Slider>(find.byType(Slider).at(index))
+          .onChanged!(value);
+      slide(0, 0.5);
+      slide(2, 0.25);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Back').last);
+      await tester.pumpAndSettle();
+      slide(0, 1.5);
+      slide(1, -0.1);
+      await tester.pumpAndSettle();
+      final form = tester.widget<TryOnView>(find.byType(TryOnView));
+
+      await tester.tap(camera);
+      await tester.pumpAndSettle();
+      final view = tester.widget<TryOnView>(inCamera);
+      expect(query(view)['mode'], 'camera');
+      expect(query(view)['model'], 'hoodie.glb');
+      expect(query(view)['patternMode'], 'chest_graphic');
+      expect(query(view)['front'], '/tryon/preview/front.png');
+      expect(query(view)['back'], '/tryon/preview/back.png');
+      expect(view.frontArtworkBytes, same(form.frontArtworkBytes));
+      expect(view.backArtworkBytes, same(form.backArtworkBytes));
+      expect(view.frontArtworkMimeType, 'image/png');
+      expect(view.backArtworkMimeType, 'image/png');
+      expect(view.shirtColorHex, form.shirtColorHex);
+      expect(view.frontAdjustment.scale, 0.5);
+      expect(view.frontAdjustment.offsetY, 0.25);
+      expect(view.backAdjustment.scale, 1.5);
+      expect(view.backAdjustment.offsetX, -0.1);
+      expect(find.text('Sunset hoodie'), findsOne);
+
+      // Opens at M, and the other sizes work.
+      expect(view.size, 'M');
+      for (final size in ['S', 'L', 'XL']) {
+        await tester.tap(find.text(size));
+        await tester.pumpAndSettle();
+        expect(tester.widget<TryOnView>(inCamera).size, size);
+      }
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(TryOnScreen), findsNothing);
+      final after = tester.widget<TryOnView>(find.byType(TryOnView));
+      expect(after.src, form.src);
+      expect(after.frontArtworkBytes, same(form.frontArtworkBytes));
+      expect(after.backArtworkBytes, same(form.backArtworkBytes));
+      expect(after.shirtColorHex, form.shirtColorHex);
+      expect(after.frontAdjustment, form.frontAdjustment);
+      expect(after.backAdjustment, form.backAdjustment);
+      expect(find.text('Sunset hoodie'), findsOne);
+      expect(find.text('Hoodie artwork'), findsOne);
+      expect(tester.widget<Slider>(find.byType(Slider).first).value, 1.5);
+    });
+
+    testWidgets('opens with the unsaved fabric', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Add Front'));
+      await settleArtwork(tester, until: find.text('Front · tap to replace'));
+      await settleArtwork(tester);
+      await tester.tap(find.byKey(const ValueKey('garment_model_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dress').last);
+      await tester.pumpAndSettle();
+      // The graphic belongs to the other mode.
+      expect(enabled(tester), isFalse);
+
+      picked = 'back';
+      await tester.tap(find.text('Add Fabric'));
+      await settleArtwork(tester, until: find.text('Fabric · tap to replace'));
+      tester.widget<Slider>(find.byType(Slider)).onChanged!(0.5);
+      await tester.pumpAndSettle();
+      final form = tester.widget<TryOnView>(find.byType(TryOnView));
+
+      await tester.tap(camera);
+      await tester.pumpAndSettle();
+      final view = tester.widget<TryOnView>(inCamera);
+      expect(query(view)['mode'], 'camera');
+      expect(query(view)['model'], 'dress.glb');
+      expect(query(view)['patternMode'], 'all_over_pattern');
+      expect(view.frontArtworkBytes, same(form.frontArtworkBytes));
+      expect(view.backArtworkBytes, isNull);
+      expect(view.frontAdjustment.scale, 0.5);
+      expect(view.shirtColorHex, form.shirtColorHex);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Fabric · tap to replace'), findsOne);
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 0.5);
+    });
+
+    testWidgets('is hidden on iOS', (tester) async {
+      await open(tester);
+      expect(camera, findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
 }

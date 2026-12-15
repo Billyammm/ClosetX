@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/closetx_repository.dart';
 import '../models/garment.dart';
 import '../theme.dart';
 import '../widgets/tryon_view.dart';
@@ -8,11 +9,17 @@ class TryOnScreen extends StatefulWidget {
   const TryOnScreen({
     required this.garment,
     this.initialMode = TryOnMode.viewer3d,
+    this.frontArtwork,
+    this.backArtwork,
     super.key,
   });
 
   final Garment garment;
   final TryOnMode initialMode;
+
+  /// Artwork that is not uploaded yet. The Android view serves it to the page.
+  final DesignImage? frontArtwork;
+  final DesignImage? backArtwork;
 
   @override
   State<TryOnScreen> createState() => _TryOnScreenState();
@@ -82,6 +89,10 @@ class _TryOnScreenState extends State<TryOnScreen> {
                     shirtColorHex: widget.garment.shirtColorHex,
                     frontAdjustment: widget.garment.frontPrintAdjustment,
                     backAdjustment: widget.garment.backPrintAdjustment,
+                    frontArtworkBytes: widget.frontArtwork?.bytes,
+                    frontArtworkMimeType: widget.frontArtwork?.mimeType,
+                    backArtworkBytes: widget.backArtwork?.bytes,
+                    backArtworkMimeType: widget.backArtwork?.mimeType,
                     size: _selectedSize,
                   ),
                 ),

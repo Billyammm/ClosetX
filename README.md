@@ -472,7 +472,9 @@ Transparent parts of an image do not cover the shirt. The shirt colour is
 automatically matched to the most common visible artwork colour across the
 front and back designs; designers can reapply this match or choose a colour
 manually. Designers can adjust each side's size and horizontal/vertical
-position before submitting.
+position before submitting. **Camera**, above the 3D preview, opens the camera
+try-on with the design as it is in the form, before anything is uploaded (web
+and Android).
 
 For a dress, the designer picks **Fabric pattern** or **Front and back
 graphics**. A fabric pattern is one image, best square and seamless, repeated
