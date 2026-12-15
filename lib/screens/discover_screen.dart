@@ -129,6 +129,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final databaseError = allGarments.isEmpty ? store.catalogError : null;
     const categories = [
       'T-Shirts',
+      'Polo Shirts',
       'Crop Tops',
       'Blouses',
       'Dresses',

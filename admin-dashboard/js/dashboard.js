@@ -37,16 +37,23 @@ function safeImageSource(value) {
     }
 }
 
-function modelFileNameForTemplate(template) {
-    if (template === 'crop_top') return 'crop_top.glb';
-    return 'shirt.glb';
+// Keep in step with Garment.modelFileNameFor in lib/models/garment.dart.
+function modelFileNameFor(template) {
+    return {
+        crop_top: 'crop_top_women.glb',
+        polo: 'polo.glb',
+        button_down_polo: 'button_down_polo.glb',
+        hoodie: 'hoodie.glb',
+        dress: 'dress.glb',
+        dress_sleeveless: 'dress_sleeveless.glb',
+    }[template] ?? 'shirt.glb';
 }
 
 function design3dPreviewUrl(design) {
     const previewUrl = new URL('tryon/index.html', window.location.href);
     previewUrl.searchParams.set('mode', '3d');
     previewUrl.searchParams.set('autoRotate', 'false');
-    previewUrl.searchParams.set('model', modelFileNameForTemplate(design.garment_template));
+    previewUrl.searchParams.set('model', modelFileNameFor(design.garment_template));
     if (design.pattern_mode) previewUrl.searchParams.set('patternMode', design.pattern_mode);
     const frontImageUrl = safeImageSource(design.front_image_url);
     const backImageUrl = safeImageSource(design.back_image_url);
@@ -129,18 +136,6 @@ function showDashboardError(message) {
 
 function clearDashboardError() {
     document.getElementById('dashboard-error')?.classList.add('hidden');
-}
-
-async function edgeFunctionErrorMessage(error) {
-    if (error?.context instanceof Response) {
-        try {
-            const body = await error.context.clone().json();
-            if (typeof body?.error === 'string' && body.error) return body.error;
-        } catch (parseError) {
-            console.warn('Could not read the Edge Function error response:', parseError);
-        }
-    }
-    return error?.message || String(error);
 }
 
 function updateAdminIdentity(session) {

@@ -129,7 +129,7 @@ if (loginForm) {
 
             window.location.replace('dashboard.html');
         } catch (error) {
-            showMessage(error.message || 'Unable to sign in.');
+            showMessage(await edgeFunctionErrorMessage(error) || 'Unable to sign in.');
             loginBtnText.textContent = 'Sign In';
             loginSpinner.classList.add('hidden');
             loginArrow.classList.remove('hidden');
@@ -179,7 +179,7 @@ if (resetForm) {
             await sendResetEmail(email);
             showMessage('If that email belongs to an account, a reset link has been sent.', 'success');
         } catch (error) {
-            showMessage(error.message || 'Unable to send the reset link.');
+            showMessage(await edgeFunctionErrorMessage(error) || 'Unable to send the reset link.');
         } finally {
             resetBtnText.textContent = 'Send Reset Link';
             resetSpinner.classList.add('hidden');

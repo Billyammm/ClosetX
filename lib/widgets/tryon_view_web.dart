@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -59,7 +58,8 @@ class _TryOnViewState extends State<TryOnView> {
   void _sendDesignUpdate() {
     final iframe = _iframe;
     if (iframe == null || _loadedSrc != widget.src) return;
-    final message = jsonEncode({
+    // An object, not JSON text: the page ignores anything without a `type`.
+    final message = {
       'type': 'closetx:design',
       'front': Uri.parse(widget.src).queryParameters['front'],
       'back': Uri.parse(widget.src).queryParameters['back'],
@@ -81,9 +81,9 @@ class _TryOnViewState extends State<TryOnView> {
         'offsetX': widget.backAdjustment.offsetX,
         'offsetY': widget.backAdjustment.offsetY,
       },
-    });
+    };
     iframe.contentWindow?.postMessage(
-      message.toJS,
+      message.jsify(),
       web.window.location.origin.toJS,
     );
   }

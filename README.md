@@ -1,16 +1,20 @@
 # ClosetX
 
 ClosetX is a Flutter fashion app for local designers. Shoppers browse
-published T-shirt designs, view them on a 3D shirt, and try them on with their
-camera. Designers sign in, create their brand, and upload front and back
-artwork for each shirt.
+published designs, view them on a 3D garment, and try them on with their
+camera. They can also follow brands, message designers, ask questions and leave
+reviews. Designers create their brand and upload front and back artwork for a
+T-shirt, polo, button-down polo, hoodie, women's crop top or women's dress (short-sleeve or sleeveless).
+A dress can also be covered in one repeating fabric pattern. There is no
+checkout: the Fitting List is for saving and asking about designs.
 
 > **AI agents:** start with `AGENT-GUIDE.md` for a repo map, commands, and
 > guardrails. This README remains the authoritative setup/deploy reference.
 
 ## Run the app
 
-1. Install the Flutter SDK.
+1. Install the Flutter SDK (releases are built with 3.47.9). Node.js is needed
+   only for the admin dashboard and its tests.
 2. From the project directory, run `flutter pub get`.
 3. Run the web build (3D view and camera try-on run in the browser):
 
@@ -41,7 +45,9 @@ from a clean Flutter build. The Vercel headers disable caching for the web app
 shell and compiled entry points so browsers fetch the current deployment.
 
 Create a separate Vercel project for this repository with the project root set
-to the repository root, then add these GitHub Actions secrets:
+to the repository root. **Do not connect it to Git:** the workflow already
+deploys the built app, and a Git connection would publish the raw repository
+files instead. Then add these GitHub Actions secrets:
 
 - `SUPABASE_URL`
 - `SUPABASE_ANON_KEY`
@@ -135,7 +141,12 @@ does not provide Play Store-style automatic updates.
 To use a Chromium browser other than Chrome (for example Brave), set
 `CHROME_EXECUTABLE` to its `.exe` first.
 
-Use `flutter test` to run the tests and `flutter analyze` to check the project.
+Use `flutter analyze` to check the project and `flutter test` to run the app
+tests. The dashboard's model names and the try-on print areas have Node tests:
+
+```powershell
+node --test test/admin_dashboard_model_test.mjs test/tryon_print_bounds_test.mjs
+```
 
 ### App update notifications
 
@@ -222,63 +233,40 @@ opens the same download.
 
 ### Database migrations
 
-If the ClosetX app tables already exist in this Supabase project, do not rerun
-the base schema. In the Supabase SQL Editor, run
-`supabase/migrations/20261007120000_admin_workflows.sql` and then
-`supabase/migrations/20261008120000_shopper_saved_designs.sql` and
-`supabase/migrations/20261009120000_public_design_popularity.sql` once. These
-add the designer and design review workflows, shopper design saves, authorized
-designer/admin save counts, and public aggregate popularity counts for the
-published catalog. The dashboard uses the existing `profiles`, `brands`, and
-`designs` tables; it does not need a separate admin table.
+Migrations are in `supabase/migrations/`. Their names start with a timestamp,
+and that is the order to run them in. `supabase/legacy-migrations/` is archived;
+do not run it.
 
-The dashboard also reads brand logos and design thumbnails. If those columns
-are not in the database yet, first run
-`supabase/migrations/20261006120000_brand_logos_and_thumbnails.sql`.
+- **New Supabase project:** run **every** file, oldest first. The app reads
+  columns and functions from across the whole set, so a partial setup fails.
+- **Existing project:** never rerun the base schema
+  (`20261006000000_closetx_schema.sql`). Run only the files it does not have yet,
+  oldest first. Files run in the SQL Editor do not appear in Supabase's migration
+  history, so check the tables and functions themselves, not only that list.
+- **New migration:** give it a timestamp later than the newest file.
 
-For a completely fresh Supabase project, run these migrations in order:
+Apply these before releasing an app version that uses them:
 
-1. `supabase/migrations/20261006000000_closetx_schema.sql`
-2. `supabase/migrations/20261006120000_brand_logos_and_thumbnails.sql`
-3. `supabase/migrations/20261007120000_admin_workflows.sql`
-4. `supabase/migrations/20261008120000_shopper_saved_designs.sql`
-5. `supabase/migrations/20261009120000_public_design_popularity.sql`
-6. `supabase/migrations/20261020100000_design_print_fit_adjustments.sql`
+| Migration | Without it |
+|---|---|
+| `20261020100000_design_print_fit_adjustments.sql` | the catalog and design uploads fail |
+| `20261208000000_garment_sizing_and_communication.sql` | the catalog, uploads, chat and questions fail |
+| `20261220000000_shopper_notifications_and_brand_alerts.sql` | notifications fail to load |
+| `20261222000000_avatars_bucket.sql` | profile photo uploads fail |
+| `20261231000000_polo_styles_and_chest_logos.sql` | polo designs and small chest logos are rejected on submit |
+| `20270101000000_sleeveless_dress.sql` | sleeveless dress designs are rejected on submit |
 
-For an existing project, run
-`supabase/migrations/20261020100000_design_print_fit_adjustments.sql` before
-deploying this app version. The app and dashboard query and write these columns
-unconditionally; deploying before the migration will break catalog loading and
-design uploads.
+`20261019200000_backfill_design_review_notifications.sql` adds unread
+notifications for past design decisions that have a review timestamp. Decisions
+without one cannot be reconstructed.
 
-To enable persistent designer application decision notifications on an
-existing project, run
-`supabase/migrations/20261019170000_designer_application_notifications.sql`.
-It records each admin acceptance or rejection, lets the designer read and mark
-their own notifications, and enables Realtime updates for the notification
-badge. To also notify designers when a shopper saves one of their designs, run
-`supabase/migrations/20261019180000_designer_save_notifications.sql` after it.
-To notify designers when admins approve or decline submitted designs (including
-the decline reason), and to enforce that rejected designs remain unpublished,
-run `supabase/migrations/20261019190000_designer_design_review_notifications.sql`
-after those migrations. Then run
-`supabase/migrations/20261019200000_backfill_design_review_notifications.sql`
-to add unread notifications for prior design decisions whose review timestamp
-was recorded. Decisions without a review timestamp cannot be reconstructed.
-Existing applications with a recorded review timestamp receive one initial
-history entry; older decision history cannot be reconstructed from the current
-profile status alone.
-
-**Shopper notifications** need
-`supabase/migrations/20261220000000_shopper_notifications_and_brand_alerts.sql`
-(after all the above). It adds `brand_follows.notify_releases` (the bell on a
+**Shopper notifications** come from
+`20261220000000_shopper_notifications_and_brand_alerts.sql`. It adds `brand_follows.notify_releases` (the bell on a
 brand page), a trigger that notifies those followers when a design of that
 brand is first published, and the `add_system_notification` function the app
 uses for "App update available" and "New drops are waiting" (after 3+ days
 away) notices. Shoppers reuse the `designer_application_notifications` feed;
-`designer_id` is the recipient's id. **Apply it before deploying this app
-version:** the app reads its new columns, so without it notifications fail to
-load for designers too.
+`designer_id` is the recipient's id.
 
 ### Admin dashboard
 
@@ -401,16 +389,19 @@ content.
   design's save count is visible to its designer and admins.
 - **Designer**: chosen when creating an account. An admin must accept the
   application before the designer can create a brand and upload designs from
-  **Profile → Designer studio**. Each upload needs front and back artwork
-  (PNG, JPEG or WebP, up to 10 MB), a price, a category and a shirt colour.
+  **Profile → Designer studio**. The brand needs a logo before the first upload.
+  Each upload needs a product photo for the shop and front and back artwork
+  (PNG, JPEG or WebP, up to 10 MB each), a price, a category and a garment
+  colour.
   The app confirms submission and emails the registered address when an admin
   accepts or declines the application. Designs go to admin review before they
   can be published; accepted designs can later be hidden or deleted from the
   studio.
 
 Artwork and brand logos are stored at `design-images/{user_id}/{brand_id}/…`;
-only the owning designer can write to their folder, and anyone can read
-published images. Profile photos (every account) are stored at
+only the owning designer can write to their folder. The bucket is public, so
+anyone with an image's link can open it, even before the design is published.
+Profile photos (every account) are stored at
 `avatars/{user_id}/avatar-<time>.<ext>` (2 MB, owner-only write), from
 migration `20261222000000_avatars_bucket.sql`. To move photos uploaded before
 that, run once with the service role key in the environment only:
@@ -418,36 +409,69 @@ that, run once with the service role key in the environment only:
 
 ## 3D view and camera try-on
 
-`web/tryon/index.html` is a standalone page that the app embeds in an iframe:
+`web/tryon/index.html` is a standalone page that the app embeds in an iframe on
+the web and in a WebView on Android:
 
-- **three.js** loads the rigged shirt `web/tryon/shirt.glb`: `Shirt_Blank`
+- **three.js** loads the rigged garment for the design: `shirt.glb`, `polo.glb`,
+  `button_down_polo.glb`, `hoodie.glb`, `crop_top_women.glb`, `dress.glb` or `dress_sleeveless.glb` (crop
+  tops and dresses are women only). `Garment.modelFileNameFor` picks the file, and a model that fails
+  to load falls back to `shirt.glb`. Each has a garment mesh such as `Shirt_Blank`
   (baked normal and AO maps, shape keys `ChestWide`, `WaistWide`, `SleeveWide`,
   `Longer`) and an invisible `Body_Occluder` mannequin on the rig `Hips`,
   `Spine`, `Chest`, `Neck`, `Shoulder/UpperArm/Forearm/Hand .L/.R` and
-  `Hem.F/B/L/R`. Front and back artwork is projected across each half of the
-  shirt, including curved sleeves, in the rest pose, so prints follow the cloth.
+  `Hem.F/B/L/R`. Front and back artwork is projected onto the chest and
+  back in the rest pose, so prints follow the cloth. It is cut off at each
+  model's `zone` in `GARMENTS`, so it never reaches the collar, sleeves or hem.
+  All-over patterns are not cut off. On a dress, the pattern follows a second UV
+  set that lays each panel flat, and the garment colour dyes it.
   Transparent parts of uploaded artwork continue to show the shirt colour.
 - **MediaPipe Pose Landmarker** (`@mediapipe/tasks-vision`) tracks the body.
   Its 3D world landmarks are retargeted onto the rig: hips and chest turn and
   lean in 3D (so turning sideways or around keeps the shirt on), upper arms and
   forearms aim at the elbows and wrists, and hem bones lag behind for sway. The
-  2D landmarks place and size the shirt on screen; the person mask and the
-  occluder hide whatever should be behind the body. The nose position decides
+  2D landmarks place and size the shirt on screen; the shoulders rise with the
+  arms, the sleeves move to the person's shoulder width, and the occluder hides
+  whatever should be behind the body. The nose position decides
   front versus back when MediaPipe mixes up left and right.
 
-The page reads `mode` (`3d` or `camera`), `front`, `back` and `color` from its
-query string. It loads three.js, MediaPipe and the pose model from public
+The page reads these from its query string:
+
+| Name | Values |
+|---|---|
+| `mode` | `3d` (default) or `camera` |
+| `model` | a file name above; default `shirt.glb` |
+| `front`, `back` | artwork URLs |
+| `color` | garment colour, `#RRGGBB` |
+| `size` | `S`, `M` (default), `L` or `XL` |
+| `patternMode` | `chest_graphic` (default), `all_over_pattern` or `solid` (no artwork) |
+| `frontScale`, `frontOffsetX`, `frontOffsetY` (and `back…`) | print size and position; on a patterned dress, `frontScale` 1 is a 20 cm repeat |
+| `autoRotate` | `false` stops the 3D view turning |
+| `view` | `back` opens the 3D view on the back |
+
+The app sends later design changes with `postMessage`. The page loads three.js, MediaPipe and the pose model from public
 CDNs, so it needs an internet connection. The camera needs a secure context
 (`localhost` or HTTPS).
 
-The design uploader maps the full artwork canvas to the shirt front/back,
-including the curved sleeves, from the neckline down to the hem. This stretches
-the source artwork to the shirt bounds rather than preserving its aspect ratio.
+The design uploader maps the full artwork canvas to a print box on the chest
+and back (`front`/`back` in `GARMENTS`), stretched to fit it. Designers should
+upload a transparent PNG of the graphic only. If the upload looks like a whole
+garment or has a solid background, the form warns and offers **Remove shirt
+background** (`lib/utils/artwork_background.dart`): it clears the fabric and
+drawn seams on the device, keeps the graphic where it was, and sets the garment
+colour to the removed fabric. When the shirt sits on its own background, tapping
+the shirt clears its colour too. It works on flat mockups, not photos with folds.
 Transparent parts of an image do not cover the shirt. The shirt colour is
 automatically matched to the most common visible artwork colour across the
 front and back designs; designers can reapply this match or choose a colour
 manually. Designers can adjust each side's size and horizontal/vertical
 position before submitting.
+
+For a dress, the designer picks **Fabric pattern** or **Front and back
+graphics**. A fabric pattern is one image, best square and seamless, repeated
+every 4 to 40 cm. White keeps its own colours and any other tint dyes it. It is
+saved in the existing columns: the same image as front and back,
+`pattern_mode` `all_over_pattern`, and the pattern size as the print scale. Use
+only fabric images you have the right to use.
 
 The 3D viewer and camera try-on are available in the web build and on Android.
 Android serves the bundled viewer from a local loopback address so WebView can

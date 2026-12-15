@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:closetx/models/garment.dart';
 import 'package:closetx/screens/tryon_screen.dart';
 import 'package:closetx/widgets/tryon_view.dart';
@@ -174,8 +176,8 @@ void main() {
     },
   );
 
-  test('crop top garment template resolves to crop_top.glb in try-on URL', () {
-    const cropTop = Garment(
+  test('every garment opens its model, in 3D and on camera', () {
+    Garment design(String template, String gender) => Garment(
       id: 'supabase:crop-top-id',
       name: 'Studio crop top',
       designer: 'ClosetX Designer',
@@ -185,10 +187,44 @@ void main() {
       color: Colors.white,
       impact: 'Ready for 3D try-on',
       description: 'A designer crop top.',
-      garmentTemplate: 'crop_top',
+      garmentTemplate: template,
+      genderTarget: gender,
     );
 
-    final uri = Uri.parse(tryOnPageUrlFor(cropTop, TryOnMode.viewer3d));
-    expect(uri.queryParameters['model'], 'crop_top.glb');
+    for (final mode in TryOnMode.values) {
+      for (final (template, gender, model) in [
+        ('crop_top', 'women', 'crop_top_women.glb'),
+        // Only older app versions can still create these two.
+        ('crop_top', 'men', 'crop_top_women.glb'),
+        ('crop_top', 'unisex', 'crop_top_women.glb'),
+        ('tshirt', 'women', 'shirt.glb'),
+        ('polo', 'men', 'polo.glb'),
+        ('button_down_polo', 'unisex', 'button_down_polo.glb'),
+        ('hoodie', 'women', 'hoodie.glb'),
+        ('dress', 'women', 'dress.glb'),
+        ('dress_sleeveless', 'women', 'dress_sleeveless.glb'),
+      ]) {
+        final uri = Uri.parse(tryOnPageUrlFor(design(template, gender), mode));
+        expect(
+          uri.queryParameters['model'],
+          model,
+          reason: '$template $gender',
+        );
+      }
+    }
+  });
+
+  test('the form and the page agree on the fabric repeat', () {
+    final page = File('web/tryon/index.html').readAsStringSync();
+    expect(page, contains('const FABRIC_TILE = ${fabricTileCm / 100};'));
+  });
+
+  test('every model the app can open is bundled and known to the page', () {
+    final page = File('web/tryon/index.html').readAsStringSync();
+    for (final option in availableGarmentModels) {
+      final model = Garment.modelFileNameFor(option.template);
+      expect(File('web/tryon/$model').existsSync(), isTrue, reason: model);
+      expect(page, contains("'$model': {"), reason: model);
+    }
   });
 }

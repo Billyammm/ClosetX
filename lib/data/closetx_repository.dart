@@ -95,6 +95,16 @@ class ClosetXRepository {
   // Catalog
   // ---------------------------------------------------------------------------
 
+  /// Loads the public catalog, newest first, or one brand's part of it.
+  ///
+  /// Reads `designs` and the `get_published_design_stats` RPC. Open to guests
+  /// and every signed-in role. RLS would also return a designer's own hidden
+  /// designs, and every design to an admin, so the query keeps only published
+  /// ones.
+  ///
+  /// Save counts and ratings are optional: if that RPC fails they stay at `0`.
+  /// Throws a [FormatException] if a row has no title, front image or valid
+  /// price.
   Future<List<Garment>> loadPublishedDesigns({String? brandId}) async {
     final rows = await _allPages(() {
       var query = _client
@@ -158,6 +168,11 @@ class ClosetXRepository {
     }
   }
 
+  /// Calls [onChange] when a row in `designs` or `brands` changes.
+  ///
+  /// Open to guests and every signed-in role. RLS limits which rows send
+  /// events. The caller owns the channel and closes it with
+  /// [removeDesignChangesSubscription].
   RealtimeChannel subscribeToDesignChanges({
     required VoidCallback onChange,
     required void Function(RealtimeSubscribeStatus status, Object? error)
@@ -180,10 +195,17 @@ class ClosetXRepository {
         .subscribe(onStatus);
   }
 
+  /// Closes a [channel] opened by [subscribeToDesignChanges].
   Future<void> removeDesignChangesSubscription(RealtimeChannel channel) async {
     await _client.removeChannel(channel);
   }
 
+  /// Loads every design of the designer [userId], newest first, including
+  /// pending, rejected and hidden ones.
+  ///
+  /// Reads `designs`. RLS shows unpublished rows only to their designer and to
+  /// admins, so another user's id returns just their published designs. Save
+  /// counts stay at `0` if [loadDesignSaveCounts] fails.
   Future<List<DesignerDesign>> loadMyDesigns(String userId) async {
     final saveCounts = await _optional(loadDesignSaveCounts);
     final saveCountsByDesign = {
@@ -216,11 +238,19 @@ class ClosetXRepository {
         .toList(growable: false);
   }
 
+  /// Loads `design_id` and `save_count` rows from `get_design_save_counts`.
+  ///
+  /// Approved designers get their own designs; admins get all of them. Throws a
+  /// [PostgrestException] for guests, shoppers and unapproved designers.
   Future<List<Map<String, dynamic>>> loadDesignSaveCounts() async {
     final rows = await _client.rpc('get_design_save_counts');
     return (rows as List).cast<Map<String, dynamic>>();
   }
 
+  /// Loads the ids of the designs that [shopperId] saved.
+  ///
+  /// Reads `saved_designs`. RLS returns a user's own rows only (all rows to
+  /// admins), so another shopper's id gives an empty set.
   Future<Set<String>> loadSavedDesignIds(String shopperId) async {
     final rows = await retryTransient(
       () => _client
@@ -231,6 +261,12 @@ class ClosetXRepository {
     return rows.map((row) => row['design_id'] as String).toSet();
   }
 
+  /// Saves or unsaves a design for [shopperId], the signed-in user.
+  ///
+  /// Writes `saved_designs`. RLS allows saving only from a shopper account, and
+  /// only a design that is published and approved; otherwise this throws a
+  /// [PostgrestException]. Saving twice, or unsaving a design that is not saved,
+  /// does nothing.
   Future<void> setDesignSaved({
     required String shopperId,
     required String designId,
@@ -654,6 +690,16 @@ class ClosetXRepository {
   // Design uploads
   // ---------------------------------------------------------------------------
 
+  /// Uploads a design's three images and adds it as pending review.
+  ///
+  /// Writes bucket `design-images` under `{userId}/{brandId}/designs/`, then
+  /// `designs`. RLS allows approved designers only, with [userId] as themselves
+  /// and their own [brand]. A new design is never public: an admin has to
+  /// approve it first.
+  ///
+  /// Throws a [StorageException] or [PostgrestException] if either write is
+  /// refused. Uploaded files are then removed, unless the connection dropped
+  /// while saving the row, because the row may exist and need them.
   Future<void> createDesign({
     required String userId,
     required Brand brand,
@@ -724,6 +770,13 @@ class ClosetXRepository {
     }
   }
 
+  /// Shows or hides a design in the shop.
+  ///
+  /// Updates `designs`. RLS allows the design's own designer and admins.
+  /// Throws a [PostgrestException] if a designer does this before the design is
+  /// approved.
+  ///
+  /// Anyone else gets **no error**: RLS matches no row, so nothing changes.
   Future<void> setPublished(String designId, bool isPublished) async {
     await _client
         .from('designs')
@@ -731,6 +784,11 @@ class ClosetXRepository {
         .eq('id', designId);
   }
 
+  /// Loads the reviews of a design, newest first.
+  ///
+  /// Reads `design_reviews`. Open to guests and every signed-in role, but only
+  /// while the design is published: a hidden design returns an empty list, even
+  /// to its designer.
   Future<List<DesignReview>> loadDesignReviews(String designId) async {
     final rows = await retryTransient(
       () => _client
@@ -756,6 +814,15 @@ class ClosetXRepository {
         .toList(growable: false);
   }
 
+  /// Adds the signed-in user's review, or replaces their earlier one.
+  ///
+  /// Writes `design_reviews`. RLS allows a new review from any signed-in user on
+  /// a published design that is not their own, and lets users change only their
+  /// own review. A trigger sets the public name from the user's profile, so the
+  /// name sent here is ignored.
+  ///
+  /// Throws an [AuthException] when signed out, or a [PostgrestException] when
+  /// RLS refuses a new review.
   Future<void> submitDesignReview({
     required String designId,
     required int rating,
@@ -1141,6 +1208,13 @@ class ClosetXRepository {
         .eq('id', questionId);
   }
 
+  /// Deletes a design, then its images from bucket `design-images`.
+  ///
+  /// RLS allows only the design's own designer. Admins use the
+  /// `admin-remove-design` Edge Function from the dashboard instead.
+  ///
+  /// Anyone else gets **no error**: RLS matches no row, so nothing is deleted.
+  /// Failing to remove the images is ignored, which can leave unused files.
   Future<void> deleteDesign(DesignerDesign design) async {
     await _client.from('designs').delete().eq('id', design.id);
     await _client.storage
