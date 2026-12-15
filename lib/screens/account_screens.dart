@@ -1485,6 +1485,9 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   /// On garments that allow it, cover the cloth in [_swatch] instead of
   /// printing front and back artwork.
   bool _useFabric = true;
+
+  /// Colour matches still running. Two can overlap: front, then back artwork.
+  int _colorMatches = 0;
   DesignImage? _swatch;
   String? _swatchPreviewUrl;
   double _swatchScale = 1;
@@ -1731,6 +1734,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       _setShirtColor(_colorToHex(garmentColor));
       return;
     }
+    setState(() => _colorMatches++);
     try {
       final color = await dominantArtworkColor(artworkBytes);
       if (!mounted) return;
@@ -1749,6 +1753,8 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
           'Could not detect the artwork colour. Choose a colour manually.',
         );
       }
+    } finally {
+      if (mounted) setState(() => _colorMatches--);
     }
   }
 
@@ -1849,23 +1855,78 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
     if (color != null && mounted) _setShirtColor(_colorToHex(color));
   }
 
-  Widget _buildFitPreview() {
-    // A swatch covers the whole garment, so the page needs it only once.
-    final (front, frontUrl) = _fabricMode
+  // A swatch covers the whole garment, so the page needs it only once. Without
+  // an object URL (Android), the try-on view serves the image at this path.
+  (DesignImage?, String?) get _previewFront {
+    final (image, url) = _fabricMode
         ? (_swatch, _swatchPreviewUrl)
         : (_front, _frontPreviewUrl);
-    final (back, backUrl) = _fabricMode
-        ? (null, null)
-        : (_back, _backPreviewUrl);
+    return (
+      image,
+      url ?? (image == null ? null : '/tryon/preview/front.${image.extension}'),
+    );
+  }
+
+  (DesignImage?, String?) get _previewBack {
+    if (_fabricMode) return (null, null);
+    final image = _back;
+    return (
+      image,
+      _backPreviewUrl ??
+          (image == null ? null : '/tryon/preview/back.${image.extension}'),
+    );
+  }
+
+  /// Opens the camera with the design as it is now, before it is uploaded.
+  void _previewInCamera() {
+    final (front, frontUrl) = _previewFront;
+    final (back, backUrl) = _previewBack;
+    final title = _titleController.text.trim();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TryOnScreen(
+          initialMode: TryOnMode.camera,
+          frontArtwork: front,
+          backArtwork: back,
+          garment: Garment(
+            id: '',
+            name: title.isEmpty ? 'Your design' : title,
+            designer: '',
+            price: 0,
+            category: _category,
+            imageUrl: '',
+            color: paper,
+            impact: '',
+            description: '',
+            shirtColorHex: _shirtColor,
+            garmentTemplate: _garmentTemplate,
+            patternMode: _effectivePatternMode,
+            frontImageUrl: frontUrl,
+            backImageUrl: backUrl,
+            frontPrintAdjustment: _previewFrontAdjustment,
+            backPrintAdjustment: _previewBackAdjustment,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFitPreview() {
+    final (front, frontUrl) = _previewFront;
+    final (back, backUrl) = _previewBack;
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
       child: Column(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
+          // Wraps on a narrow phone with large text.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
                   _fabricMode ? 'Fabric fit' : 'Artwork fit',
                   style: const TextStyle(
                     color: ink,
@@ -1873,12 +1934,28 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
-              TextButton(
-                onPressed: _resetAdjustment,
-                child: const Text('Reset all'),
-              ),
-            ],
+                Wrap(
+                  children: [
+                    TextButton.icon(
+                      // The camera keeps the colour it opens with.
+                      onPressed:
+                          (front == null && back == null) || _colorMatches > 0
+                          ? null
+                          : _previewInCamera,
+                      icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                      label: const Text(
+                        'Camera',
+                        semanticsLabel: 'Preview in Camera',
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _resetAdjustment,
+                      child: const Text('Reset all'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
           // The web iframe swallows drags: leave room beside and below it.
           Container(
@@ -1896,16 +1973,8 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                   autoRotate: false,
                   modelFileName: Garment.modelFileNameFor(_garmentTemplate),
                   patternMode: _effectivePatternMode,
-                  frontImageUrl:
-                      frontUrl ??
-                      (front == null
-                          ? null
-                          : '/tryon/preview/front.${front.extension}'),
-                  backImageUrl:
-                      backUrl ??
-                      (back == null
-                          ? null
-                          : '/tryon/preview/back.${back.extension}'),
+                  frontImageUrl: frontUrl,
+                  backImageUrl: backUrl,
                 ),
                 shirtColorHex: _shirtColor,
                 frontAdjustment: _previewFrontAdjustment,
