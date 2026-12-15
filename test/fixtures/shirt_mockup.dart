@@ -42,6 +42,25 @@ ArtworkRaster shirtMockup({int? surround}) {
   return art.raster;
 }
 
+/// A black shirt on white paper with a faint grid. Grey seams part its body from
+/// both sleeves, and the right one has a thicker outline.
+ArtworkRaster blackShirtOnGrid() {
+  final art = blankArt()..fill(0, 0, 200, 200, 0xFFFFFF);
+  for (var line = 5; line < 200; line += 30) {
+    art
+      ..fill(line, 0, 2, 200, 0xE4E4E4)
+      ..fill(0, line, 200, 2, 0xE4E4E4);
+  }
+  art
+    ..fill(20, 20, 160, 160, 0x505050)
+    ..fill(22, 22, 126, 156, 0x000000)
+    ..fill(150, 24, 26, 152, 0x000000)
+    ..fill(50, 22, 2, 156, 0x707070)
+    ..fill(148, 22, 2, 156, 0x707070)
+    ..fill(80, 70, 40, 30, 0xFFFFFF);
+  return art.raster;
+}
+
 /// Image decoding and background work need real time to finish: waits for
 /// [until] to appear, or for the spinner to go.
 Future<void> settleArtwork(WidgetTester tester, {Finder? until}) async {

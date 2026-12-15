@@ -39,7 +39,10 @@
   #mannequin[hidden] { display: none; }
   #views button[aria-pressed="true"], #mannequin[aria-pressed="true"] {
     background: var(--ink); border-color: var(--ink); color: #fff; }
-  @media (max-width: 460px) { #mannequin { top: 54px; } }
+  @media (max-width: 460px) {
+    #views { left: auto; right: 14px; transform: none; }
+    #mannequin { top: 54px; }
+  }
 </style>
 <script type="importmap">
 { "imports": {

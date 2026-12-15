@@ -87,12 +87,87 @@ void main() {
         removeLines: true,
       ).removed;
 
-      expect(erasePiece(art, removed, 5, 5), isNull);
-      final erased = erasePiece(art, removed, 104, 131, reach: 4)!;
+      expect(nearestPixel(art, removed, 5, 5), isNull);
+      final dot = nearestPixel(art, removed, 104, 131, reach: 4)!;
+      final (removed: erased, :color) = eraseAt(
+        art,
+        removed,
+        dot,
+        tolerance: 20,
+        removeLines: true,
+      );
+      expect(color, isNull, reason: 'a leftover is not the garment colour');
       expect(_kept(art, erased, 101, 131), isFalse, reason: 'nearest piece');
       expect(_kept(art, erased, 100, 85), isTrue);
       expect(_kept(art, removed, 101, 131), isTrue, reason: 'undo needs this');
     });
+
+    test('tapping a black shirt clears every panel and keeps the logo', () {
+      final art = blackShirtOnGrid();
+      for (final tolerance in [30, 60, 100]) {
+        final first = removeBackground(
+          art,
+          tolerance: tolerance,
+          removeLines: true,
+        );
+        expect(_kept(art, first.removed, 100, 150), isTrue, reason: 'body');
+        final (:removed, :color) = eraseAt(
+          art,
+          first.removed,
+          150 * 200 + 100,
+          tolerance: tolerance,
+          removeLines: true,
+        );
+        expect(color, 0x000000);
+        // Only the 40 x 30 logo is left: no body, sleeve, seam or grid.
+        expect(_kept(art, removed, 100, 85), isTrue);
+        expect(removed.where((p) => p == 0).length, 40 * 30);
+      }
+    });
+  });
+
+  testWidgets('Use graphic asks first when the shirt is still there', (
+    tester,
+  ) async {
+    final art = shirtMockup(surround: 0xFFFFFF);
+    final png = (await tester.runAsync(art.toPng))!;
+    CleanedArtwork? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async =>
+                result = await showArtworkBackgroundDialog(context, png),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await settleArtwork(tester);
+    }
+
+    final warning = find.text('The shirt is still in this image');
+    await tap('open');
+    await tap('Use graphic');
+    expect(warning, findsOneWidget);
+    await tap('Remove it');
+    expect(warning, findsNothing);
+    expect(result, isNull, reason: 'the designer sees the result first');
+
+    await tap('Use graphic');
+    expect(warning, findsNothing);
+    expect(result!.garmentColor, const Color(0xFF000000 | mockupFabric));
+    var cleaned = (await tester.runAsync(() => decodeArtwork(result!.png)))!;
+    expect(cleaned.isVisible(85 * 200 + 100), isTrue, reason: 'logo');
+    expect(cleaned.isVisible(150 * 200 + 25), isFalse, reason: 'shirt');
+
+    await tap('open');
+    await tap('Use graphic');
+    await tap('Use anyway');
+    cleaned = (await tester.runAsync(() => decodeArtwork(result!.png)))!;
+    expect(cleaned.isVisible(150 * 200 + 25), isTrue, reason: 'shirt kept');
   });
 
   testWidgets('dialog erases on tap, undoes, and returns the result', (
@@ -147,6 +222,12 @@ void main() {
     }
     expect(enabled('Undo'), isFalse);
 
+    // A tap is applied again when a setting changes.
+    await tapArt(101, 131);
+    await tester.ensureVisible(find.byType(Switch));
+    await tester.tap(find.byType(Switch));
+    await settleArtwork(tester);
+
     await tester.tap(find.text('Use graphic'));
     await settleArtwork(tester);
     expect(result!.garmentColor, const Color(0xFF000000 | mockupFabric));
@@ -154,5 +235,7 @@ void main() {
     expect((cleaned.width, cleaned.height), (200, 200), reason: 'not cropped');
     expect(cleaned.isVisible(85 * 200 + 100), isTrue);
     expect(cleaned.isVisible(150 * 200 + 25), isFalse);
+    expect(cleaned.isVisible(170 * 200 + 100), isTrue, reason: 'lines kept');
+    expect(cleaned.isVisible(131 * 200 + 101), isFalse, reason: 'tapped');
   });
 }

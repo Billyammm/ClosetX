@@ -21,31 +21,64 @@ Future<CleanedArtwork?> showArtworkBackgroundDialog(
   builder: (_) => _ArtworkBackgroundDialog(artwork: artwork),
 );
 
-/// The removal, and whether another background is left underneath.
-(BackgroundRemoval, bool) _remove((ArtworkRaster, int, bool) input) {
-  final (source, tolerance, removeLines) = input;
-  final removal = removeBackground(
-    source,
-    tolerance: tolerance,
-    removeLines: removeLines,
+typedef _Work = ({
+  ArtworkRaster source,
+  BackgroundRemoval? done,
+  List<int> taps,
+  int tolerance,
+  bool removeLines,
+});
+
+/// The removal with [_Work.taps] applied, and a pixel of the shirt if it is
+/// still there. Starts over unless given the removal already done.
+(BackgroundRemoval, int?) _remove(_Work work) {
+  final source = work.source;
+  var (:removed, :color) =
+      work.done ??
+      removeBackground(
+        source,
+        tolerance: work.tolerance,
+        removeLines: work.removeLines,
+      );
+  for (final tap in work.taps) {
+    // A higher tolerance may have cleared this spot already.
+    if (removed[tap] != 0) continue;
+    final erased = eraseAt(
+      source,
+      removed,
+      tap,
+      tolerance: work.tolerance,
+      removeLines: work.removeLines,
+    );
+    removed = erased.removed;
+    color = erased.color ?? color;
+  }
+  return (
+    (removed: removed, color: color),
+    mockupPixel(source.without(removed)),
   );
-  return (removal, looksLikeMockup(source.without(removal.removed)));
 }
 
 class _Step {
   const _Step({
     required this.source,
     required this.removal,
-    required this.hasMoreBackground,
+    required this.shirt,
     required this.tolerance,
     required this.removeLines,
+    required this.taps,
   });
 
   final ArtworkRaster source;
   final BackgroundRemoval removal;
-  final bool hasMoreBackground;
+
+  /// A pixel of the shirt or background still around the graphic, if any.
+  final int? shirt;
   final int tolerance;
   final bool removeLines;
+
+  /// Pixels the designer tapped, applied again when a setting changes.
+  final List<int> taps;
 }
 
 class _ArtworkBackgroundDialog extends StatefulWidget {
@@ -105,25 +138,26 @@ class _ArtworkBackgroundDialogState extends State<_ArtworkBackgroundDialog> {
     ArtworkRaster source, {
     required int tolerance,
     required bool removeLines,
+    List<int> taps = const [],
+    _Step? tapOn,
   }) async {
-    final (removal, hasMore) = await compute(_remove, (
-      source,
-      tolerance,
-      removeLines,
+    final (removal, shirt) = await compute(_remove, (
+      source: source,
+      done: tapOn?.removal,
+      taps: tapOn == null ? taps : [taps.last],
+      tolerance: tolerance,
+      removeLines: removeLines,
     ));
-    await _add(
+    _steps.add(
       _Step(
         source: source,
         removal: removal,
-        hasMoreBackground: hasMore,
+        shirt: shirt,
         tolerance: tolerance,
         removeLines: removeLines,
+        taps: taps,
       ),
     );
-  }
-
-  Future<void> _add(_Step step) async {
-    _steps.add(step);
     if (_steps.length > _maxSteps) _steps.removeAt(0);
     await _show();
   }
@@ -150,19 +184,20 @@ class _ArtworkBackgroundDialogState extends State<_ArtworkBackgroundDialog> {
         step.source,
         tolerance: tolerance ?? step.tolerance,
         removeLines: removeLines ?? step.removeLines,
+        taps: step.taps,
       ),
     );
   }
 
-  /// For a shirt photo on a solid background: the first pass takes the
-  /// background, the next one takes the shirt.
-  void _removeNextLayer() {
+  void _eraseAt(int pixel) {
     final step = _steps.last;
     _run(
       () => _clear(
-        step.source.without(step.removal.removed),
+        step.source,
         tolerance: step.tolerance,
         removeLines: step.removeLines,
+        taps: [...step.taps, pixel],
+        tapOn: step,
       ),
     );
   }
@@ -172,29 +207,45 @@ class _ArtworkBackgroundDialogState extends State<_ArtworkBackgroundDialog> {
     await _show();
   });
 
-  void _eraseAt(Offset position, Size box) {
+  void _tapAt(Offset position, Size box) {
     final step = _steps.last;
     final art = step.source;
     final scale = art.width / box.width;
-    final removed = erasePiece(
+    final pixel = nearestPixel(
       art,
       step.removal.removed,
       (position.dx * scale).floor(),
       (position.dy * scale).floor(),
       reach: math.max(1, (10 * scale).round()),
     );
-    if (removed == null) return;
-    _run(
-      () => _add(
-        _Step(
-          source: art,
-          removal: (removed: removed, color: step.removal.color),
-          hasMoreBackground: step.hasMoreBackground,
-          tolerance: step.tolerance,
-          removeLines: step.removeLines,
+    if (pixel != null) _eraseAt(pixel);
+  }
+
+  /// Only asks: a solid badge can look like a shirt that was left in.
+  Future<void> _confirmUse() async {
+    final shirt = _steps.last.shirt;
+    if (shirt == null) return _use();
+    final remove = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('The shirt is still in this image'),
+        content: const Text(
+          'It would print on the garment as a solid block. Remove it?',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Use anyway'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove it'),
+          ),
+        ],
       ),
     );
+    if (!mounted || remove == null) return;
+    remove ? _eraseAt(shirt) : _use();
   }
 
   void _use() => _run(() async {
@@ -220,7 +271,7 @@ class _ArtworkBackgroundDialogState extends State<_ArtworkBackgroundDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Only your graphic should remain. Tap any leftover piece to erase it.',
+                'Only your graphic should remain. Tap the shirt to clear its colour, or tap a leftover piece to erase it.',
                 style: TextStyle(color: muted, fontSize: 13, height: 1.45),
               ),
               const SizedBox(height: 12),
@@ -234,11 +285,11 @@ class _ArtworkBackgroundDialogState extends State<_ArtworkBackgroundDialog> {
                   'Nothing is left. Lower the tolerance or undo.',
                   style: TextStyle(color: accent, fontSize: 13),
                 )
-              else if (_steps.isNotEmpty && _steps.last.hasMoreBackground)
+              else if (_steps.lastOrNull?.shirt case final shirt?)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
-                    onPressed: ready ? _removeNextLayer : null,
+                    onPressed: ready ? () => _eraseAt(shirt) : null,
                     icon: const Icon(Icons.layers_clear_outlined),
                     label: const Text('Remove the next layer too'),
                   ),
@@ -271,7 +322,7 @@ class _ArtworkBackgroundDialogState extends State<_ArtworkBackgroundDialog> {
                 onChangeEnd: (value) => _change(tolerance: value.round()),
               ),
               const Text(
-                'Higher clears more shades of the shirt colour. Changing it brings erased pieces back.',
+                'Raise it if a background grid or shades of the shirt stay. Lower it if your graphic fades.',
                 style: TextStyle(color: muted, fontSize: 12, height: 1.4),
               ),
               SwitchListTile(
@@ -303,7 +354,7 @@ class _ArtworkBackgroundDialogState extends State<_ArtworkBackgroundDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: ready && !_isEmpty ? _use : null,
+          onPressed: ready && !_isEmpty ? _confirmUse : null,
           child: const Text('Use graphic'),
         ),
       ],
@@ -324,7 +375,7 @@ class _ArtworkBackgroundDialogState extends State<_ArtworkBackgroundDialog> {
             child: GestureDetector(
               key: const ValueKey('artwork_background_preview'),
               onTapUp: ready
-                  ? (tap) => _eraseAt(tap.localPosition, constraints.biggest)
+                  ? (tap) => _tapAt(tap.localPosition, constraints.biggest)
                   : null,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),

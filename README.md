@@ -455,7 +455,8 @@ upload a transparent PNG of the graphic only. If the upload looks like a whole
 garment or has a solid background, the form warns and offers **Remove shirt
 background** (`lib/utils/artwork_background.dart`): it clears the fabric and
 drawn seams on the device, keeps the graphic where it was, and sets the garment
-colour to the removed fabric. It works on flat mockups, not photos with folds.
+colour to the removed fabric. When the shirt sits on its own background, tapping
+the shirt clears its colour too. It works on flat mockups, not photos with folds.
 Transparent parts of an image do not cover the shirt. The shirt colour is
 automatically matched to the most common visible artwork colour across the
 front and back designs; designers can reapply this match or choose a colour

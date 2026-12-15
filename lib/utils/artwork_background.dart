@@ -184,23 +184,34 @@ _Rgb _mostCommonColor(ArtworkRaster art, Iterable<int> pixels) {
 /// Whether the artwork looks like a whole garment or a graphic on a solid
 /// background, rather than a cut-out graphic. Only a hint: a solid badge logo
 /// can look the same.
-bool looksLikeMockup(ArtworkRaster art) {
+bool looksLikeMockup(ArtworkRaster art) => mockupPixel(art) != null;
+
+/// A typical pixel of the garment or background that [looksLikeMockup] found,
+/// or null when there is none.
+int? mockupPixel(ArtworkRaster art) {
   final rim = _rimWidth(art);
   final edge = _edgeColor(art, _distanceFromOutside(art, rim * 3), rim);
-  if (edge == null) return false;
+  if (edge == null) return null;
   final (color, edgeShare) = edge;
-  var visible = 0, same = 0, border = 0;
+  var visible = 0, same = 0, border = 0, best = 0, nearest = 256;
   for (var pixel = 0; pixel < art.width * art.height; pixel++) {
     if (!art.isVisible(pixel)) continue;
     visible++;
     final x = pixel % art.width, y = pixel ~/ art.width;
     if (x == 0 || y == 0 || x == art.width - 1 || y == art.height - 1) border++;
-    if (_difference(art, pixel, color) <= 24) same++;
+    final difference = _difference(art, pixel, color);
+    if (difference <= 24) same++;
+    if (difference < nearest) {
+      nearest = difference;
+      best = pixel;
+    }
   }
-  return visible >= art.width * art.height * 0.25 &&
+  final found =
+      visible >= art.width * art.height * 0.25 &&
       edgeShare >= 0.6 &&
       // A solid background counts even when the shirt on it fills most of it.
       (same >= visible * 0.5 || border >= (art.width + art.height) * 1.6);
+  return found ? best : null;
 }
 
 /// Pixels to clear (1 = clear) and the background colour they had, as 0xRRGGBB.
@@ -211,18 +222,21 @@ typedef BackgroundRemoval = ({Uint8List removed, int color});
 /// [tolerance] is how far a colour channel may differ from the background.
 /// [removeLines] also clears long thin leftovers: seams and hems drawn on
 /// garment mockups. Thin lines in the real graphic can look the same.
+/// [from] is a pixel of the background, for when the designer pointed at it.
 BackgroundRemoval removeBackground(
   ArtworkRaster art, {
   required int tolerance,
   required bool removeLines,
+  int? from,
 }) {
   final count = art.width * art.height;
   final removed = Uint8List(count);
   final rim = _rimWidth(art);
   final distance = _distanceFromOutside(art, rim * 3);
-  final edge = _edgeColor(art, distance, rim);
-  if (edge == null) return (removed: removed, color: 0);
-  final (color, _) = edge;
+  final color = from == null
+      ? _edgeColor(art, distance, rim)?.$1
+      : _shadeAt(art, from, tolerance);
+  if (color == null) return (removed: removed, color: 0);
 
   final stack = <int>[];
   void clear(int pixel) {
@@ -230,11 +244,13 @@ BackgroundRemoval removeBackground(
     stack.add(pixel);
   }
 
+  if (from != null) clear(from);
   for (var pixel = 0; pixel < count; pixel++) {
     // The rim of a cut-out shape is blended with what was behind it, so it
-    // never matches the background colour. Start just inside it.
+    // never matches the background colour. Start just inside it, or further in
+    // for a tapped shirt: a thick outline would hide a sleeve behind its seam.
     if (distance[pixel] > 0 &&
-        distance[pixel] <= rim + 1 &&
+        (from != null || distance[pixel] <= rim + 1) &&
         _difference(art, pixel, color) <= tolerance) {
       clear(pixel);
     }
@@ -261,17 +277,33 @@ BackgroundRemoval removeBackground(
   for (var pixel = 0; pixel < count; pixel++) {
     if (seen[pixel] != 0 || removed[pixel] != 0) continue;
     final piece = _pieceAt(art, removed, pixel, seen);
-    // Fabric noise that the fill stepped around.
+    // Fabric noise and faint grid dots that the fill stepped around.
     final isSpeck =
-        piece.length < 6 &&
+        piece.length < rim * rim * 4 &&
         piece.every((p) => _difference(art, p, color) <= tolerance * 2);
-    if (isSpeck || removeLines && _isLongThin(art, piece, side, rim)) {
+    // Bits of the shirt's drawn outline, left once the shirt itself is gone.
+    final isOutline = from != null && piece.every((p) => distance[p] > 0);
+    if (isSpeck ||
+        isOutline ||
+        removeLines && _isLongThin(art, piece, side, rim)) {
       for (final p in piece) {
         removed[p] = 1;
       }
     }
   }
   return (removed: removed, color: color.$1 << 16 | color.$2 << 8 | color.$3);
+}
+
+/// The most common shade near [pixel], so one noisy pixel does not decide it.
+_Rgb _shadeAt(ArtworkRaster art, int pixel, int tolerance) {
+  final i = pixel * 4;
+  final tapped = (art.rgba[i], art.rgba[i + 1], art.rgba[i + 2]);
+  return _mostCommonColor(
+    art,
+    Iterable<int>.generate(art.width * art.height).where(
+      (p) => art.isVisible(p) && _difference(art, p, tapped) <= tolerance,
+    ),
+  );
 }
 
 bool _isLongThin(ArtworkRaster art, List<int> piece, int side, int rim) {
@@ -311,9 +343,8 @@ List<int> _pieceAt(
   return piece;
 }
 
-/// [removed] plus the piece nearest to ([x], [y]) within [reach] pixels, or
-/// null when nothing is there.
-Uint8List? erasePiece(
+/// The remaining pixel nearest to ([x], [y]) within [reach] pixels, if any.
+int? nearestPixel(
   ArtworkRaster art,
   Uint8List removed,
   int x,
@@ -340,15 +371,39 @@ Uint8List? erasePiece(
       }
     }
   }
-  if (start == null) return null;
+  return start;
+}
+
+/// Erases what the designer tapped, at [start]. A small leftover goes whole. On
+/// anything bigger, such as the shirt, only the tapped colour goes, so a logo
+/// on it stays. Returns the new mask, and the colour when it was the second.
+({Uint8List removed, int? color}) eraseAt(
+  ArtworkRaster art,
+  Uint8List removed,
+  int start, {
+  required int tolerance,
+  required bool removeLines,
+}) {
+  final piece = _pieceAt(art, removed, start, Uint8List(removed.length));
   final result = Uint8List.fromList(removed);
-  for (final pixel in _pieceAt(
-    art,
-    removed,
-    start,
-    Uint8List(removed.length),
-  )) {
-    result[pixel] = 1;
+  if (piece.length < removed.length * 0.03) {
+    for (final pixel in piece) {
+      result[pixel] = 1;
+    }
+    return (removed: result, color: null);
   }
-  return result;
+  final others = Uint8List(removed.length)..fillRange(0, removed.length, 1);
+  for (final pixel in piece) {
+    others[pixel] = 0;
+  }
+  final removal = removeBackground(
+    art.without(others),
+    tolerance: tolerance,
+    removeLines: removeLines,
+    from: start,
+  );
+  for (final pixel in piece) {
+    result[pixel] = removal.removed[pixel];
+  }
+  return (removed: result, color: removal.color);
 }

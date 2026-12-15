@@ -1368,7 +1368,7 @@ class _DesignerStudioScreenState extends State<DesignerStudioScreen> {
 // ---------------------------------------------------------------------------
 
 const _shirtColors = <String, Color>{
-  '#F2F2F2': Color(0xFFF2F2F2),
+  '#FEFEFE': Color(0xFFFEFEFE),
   '#26251F': Color(0xFF26251F),
   '#B46750': Color(0xFFB46750),
   '#8E9A7B': Color(0xFF8E9A7B),
@@ -1405,7 +1405,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _priceController = TextEditingController();
-  final _shirtColorController = TextEditingController(text: '#F2F2F2');
+  final _shirtColorController = TextEditingController(text: '#FEFEFE');
   final _picker = ImagePicker();
   String _category = _designCategories.first;
   String _genderTarget = 'women';
@@ -1525,14 +1525,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
       front: front,
       garmentColor: cleaned.garmentColor,
     );
-    _useGarmentColor(cleaned.garmentColor);
-  }
-
-  void _useGarmentColor(Color color) {
-    final hex = _colorToHex(color);
-    // The 3D page reads #F2F2F2 as "no colour chosen" and would take the
-    // graphic's colour instead.
-    _setShirtColor(hex == '#F2F2F2' ? '#F3F3F3' : hex);
+    _setShirtColor(_colorToHex(cleaned.garmentColor));
   }
 
   void _loadAdjustmentDraft(PrintFitAdjustment adjustment) {
@@ -1586,7 +1579,10 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   }
 
   void _setShirtColor(String value) {
-    final normalized = value.trim().toUpperCase();
+    var normalized = value.trim().toUpperCase();
+    // The 3D page reads #F2F2F2 as "no colour chosen" and would take the
+    // graphic's colour instead.
+    if (normalized == '#F2F2F2') normalized = '#F3F3F3';
     if (!RegExp(r'^#[0-9A-F]{6}$').hasMatch(normalized)) {
       _showMessage(context, 'Enter a colour in #RRGGBB format.');
       return;
@@ -1611,7 +1607,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
     }
     final garmentColor = _frontGarmentColor ?? _backGarmentColor;
     if (garmentColor != null) {
-      _useGarmentColor(garmentColor);
+      _setShirtColor(_colorToHex(garmentColor));
       return;
     }
     try {
@@ -1624,14 +1620,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
         );
         return;
       }
-      final hex = _colorToHex(color);
-      setState(() {
-        _shirtColor = hex;
-        _shirtColorController.value = TextEditingValue(
-          text: hex,
-          selection: TextSelection.collapsed(offset: hex.length),
-        );
-      });
+      _setShirtColor(_colorToHex(color));
     } catch (error) {
       if (mounted) {
         _showMessage(
@@ -1739,170 +1728,15 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
     if (color != null && mounted) _setShirtColor(_colorToHex(color));
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final selectedModel = garmentModelForTemplate(_garmentTemplate);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Upload a design')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
+  Widget _buildFitPreview() => Container(
+    color: Theme.of(context).scaffoldBackgroundColor,
+    padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+    child: Column(
+      children: [
+        Row(
           children: [
-            Text('Your garment,\nin 3D.', style: headingStyle(29)),
-            const SizedBox(height: 8),
-            const Text(
-              'Choose a 3D model, add a product photo for the shop, then upload your front and back graphics.',
-              style: TextStyle(color: muted, fontSize: 13, height: 1.5),
-            ),
-            const SizedBox(height: 18),
-            const Text(
-              '3D garment model',
-              style: TextStyle(
-                color: ink,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Choose the type of 3D model to upload and build your design on.',
-              style: TextStyle(color: muted, fontSize: 12, height: 1.45),
-            ),
-            const SizedBox(height: 10),
-            InputDecorator(
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.checkroom_outlined),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  key: const ValueKey('garment_model_menu'),
-                  value: selectedModel.template,
-                  isExpanded: true,
-                  isDense: true,
-                  // Two-line items do not fit the default 48px row.
-                  itemHeight: null,
-                  items: [
-                    for (final model in availableGarmentModels)
-                      DropdownMenuItem(
-                        value: model.template,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              model.label,
-                              style: const TextStyle(
-                                color: ink,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              model.description,
-                              style: const TextStyle(
-                                color: muted,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                  selectedItemBuilder: (context) => [
-                    for (final model in availableGarmentModels)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          model.label,
-                          style: const TextStyle(
-                            color: ink,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) _selectGarmentTemplate(value);
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            const Text(
-              'Product photo',
-              style: TextStyle(
-                color: ink,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'The thumbnail shoppers see in the featured list, e.g. a photo of the finished garment.',
-              style: TextStyle(color: muted, fontSize: 12, height: 1.45),
-            ),
-            const SizedBox(height: 10),
-            Center(
-              child: SizedBox(
-                width: 200,
-                child: _ArtworkPicker(
-                  label: 'Photo',
-                  image: _thumbnail,
-                  height: 250,
-                  cover: true,
-                  onTap: _pickThumbnail,
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              '${selectedModel.label} artwork',
-              style: const TextStyle(
-                color: ink,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Upload a transparent PNG of the graphic only, not a T-shirt mockup. Drawn seams and hems would print on the 3D garment.',
-              style: TextStyle(color: muted, fontSize: 12, height: 1.45),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _ArtworkPicker(
-                    label: 'Front',
-                    image: _front,
-                    onTap: () => _pick(front: true),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _ArtworkPicker(
-                    label: 'Back',
-                    image: _back,
-                    onTap: () => _pick(front: false),
-                  ),
-                ),
-              ],
-            ),
-            for (final (label, front, image, looksLikeShirt) in [
-              ('front', true, _front, _frontLooksLikeMockup),
-              ('back', false, _back, _backLooksLikeMockup),
-            ])
-              if (image != null)
-                _ArtworkBackgroundTools(
-                  label: label,
-                  looksLikeMockup: looksLikeShirt,
-                  onRemove: () => _removeArtworkBackground(front: front),
-                ),
-            if (isTryOnSupported) ...[
-              const SizedBox(height: 18),
-              const Text(
+            const Expanded(
+              child: Text(
                 'Artwork fit',
                 style: TextStyle(
                   color: ink,
@@ -1910,366 +1744,591 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 4),
-              const Text(
-                'Artwork prints on the chest and back. Anything that reaches the collar, hood, pocket, sleeves or hem is cut off. The 3D preview updates as you move the sliders.',
-                style: TextStyle(color: muted, fontSize: 12, height: 1.45),
+            ),
+            TextButton(
+              onPressed: _resetAdjustment,
+              child: const Text('Reset all'),
+            ),
+          ],
+        ),
+        // The web iframe swallows drags: leave room beside and below it.
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 20),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
+          child: SizedBox(
+            height: (MediaQuery.sizeOf(context).height * 0.4).clamp(
+              220.0,
+              340.0,
+            ),
+            child: TryOnView(
+              src: tryOnPageUrl(
+                mode: TryOnMode.viewer3d,
+                autoRotate: false,
+                modelFileName: Garment.modelFileNameFor(_garmentTemplate),
+                patternMode: _patternMode,
+                frontImageUrl:
+                    _frontPreviewUrl ??
+                    (_front == null
+                        ? null
+                        : '/tryon/preview/front.${_front!.extension}'),
+                backImageUrl:
+                    _backPreviewUrl ??
+                    (_back == null
+                        ? null
+                        : '/tryon/preview/back.${_back!.extension}'),
               ),
-              const SizedBox(height: 8),
-              SegmentedButton<String>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: 'front', label: Text('Front')),
-                  ButtonSegment(value: 'back', label: Text('Back')),
+              shirtColorHex: _shirtColor,
+              frontAdjustment: _previewFrontAdjustment,
+              backAdjustment: _previewBackAdjustment,
+              frontArtworkBytes: _front?.bytes,
+              frontArtworkMimeType: _front?.mimeType,
+              backArtworkBytes: _back?.bytes,
+              backArtworkMimeType: _back?.mimeType,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedModel = garmentModelForTemplate(_garmentTemplate);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Upload a design')),
+      body: Form(
+        key: _formKey,
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              sliver: SliverList.list(
+                children: [
+                  Text('Your garment,\nin 3D.', style: headingStyle(29)),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Choose a 3D model, add a product photo for the shop, then upload your front and back graphics.',
+                    style: TextStyle(color: muted, fontSize: 13, height: 1.5),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    '3D garment model',
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Choose the type of 3D model to upload and build your design on.',
+                    style: TextStyle(color: muted, fontSize: 12, height: 1.45),
+                  ),
+                  const SizedBox(height: 10),
+                  InputDecorator(
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.checkroom_outlined),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        key: const ValueKey('garment_model_menu'),
+                        value: selectedModel.template,
+                        isExpanded: true,
+                        isDense: true,
+                        // Two-line items do not fit the default 48px row.
+                        itemHeight: null,
+                        items: [
+                          for (final model in availableGarmentModels)
+                            DropdownMenuItem(
+                              value: model.template,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    model.label,
+                                    style: const TextStyle(
+                                      color: ink,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    model.description,
+                                    style: const TextStyle(
+                                      color: muted,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                        selectedItemBuilder: (context) => [
+                          for (final model in availableGarmentModels)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                model.label,
+                                style: const TextStyle(
+                                  color: ink,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) _selectGarmentTemplate(value);
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Product photo',
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'The thumbnail shoppers see in the featured list, e.g. a photo of the finished garment.',
+                    style: TextStyle(color: muted, fontSize: 12, height: 1.45),
+                  ),
+                  const SizedBox(height: 10),
+                  Center(
+                    child: SizedBox(
+                      width: 200,
+                      child: _ArtworkPicker(
+                        label: 'Photo',
+                        image: _thumbnail,
+                        height: 250,
+                        cover: true,
+                        onTap: _pickThumbnail,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    '${selectedModel.label} artwork',
+                    style: const TextStyle(
+                      color: ink,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Upload a transparent PNG of the graphic only, not a T-shirt mockup. Drawn seams and hems would print on the 3D garment.',
+                    style: TextStyle(color: muted, fontSize: 12, height: 1.45),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ArtworkPicker(
+                          label: 'Front',
+                          image: _front,
+                          onTap: () => _pick(front: true),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _ArtworkPicker(
+                          label: 'Back',
+                          image: _back,
+                          onTap: () => _pick(front: false),
+                        ),
+                      ),
+                    ],
+                  ),
+                  for (final (label, front, image, looksLikeShirt) in [
+                    ('front', true, _front, _frontLooksLikeMockup),
+                    ('back', false, _back, _backLooksLikeMockup),
+                  ])
+                    if (image != null)
+                      _ArtworkBackgroundTools(
+                        label: label,
+                        looksLikeMockup: looksLikeShirt,
+                        onRemove: () => _removeArtworkBackground(front: front),
+                      ),
                 ],
-                selected: {_adjustedSide},
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _saveAdjustmentDraft();
-                    _adjustedSide = selection.first;
-                    _loadAdjustmentDraft(
-                      _adjustedSide == 'front'
-                          ? _frontAdjustment
-                          : _backAdjustment,
-                    );
-                  });
-                },
-              ),
-              _ArtworkFitSlider(
-                label: 'Size',
-                value: _draftScale,
-                min: selectedModel.minPrintScale,
-                max: maxPrintScale,
-                divisions: ((maxPrintScale - selectedModel.minPrintScale) * 20)
-                    .round(),
-                valueLabel: '${(_draftScale * 100).round()}%',
-                onChanged: (value) => setState(() => _draftScale = value),
-              ),
-              _ArtworkFitSlider(
-                label: 'Horizontal position',
-                value: _draftOffsetX,
-                min: -selectedModel.maxPrintOffset,
-                max: selectedModel.maxPrintOffset,
-                divisions: (selectedModel.maxPrintOffset * 80).round(),
-                valueLabel: '${(_draftOffsetX * 100).round()}%',
-                onChanged: (value) => setState(() => _draftOffsetX = value),
-              ),
-              _ArtworkFitSlider(
-                label: 'Vertical position',
-                value: _draftOffsetY,
-                min: -selectedModel.maxPrintOffset,
-                max: selectedModel.maxPrintOffset,
-                divisions: (selectedModel.maxPrintOffset * 80).round(),
-                valueLabel: '${(_draftOffsetY * 100).round()}%',
-                onChanged: (value) => setState(() => _draftOffsetY = value),
-              ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: _resetAdjustment,
-                  child: const Text('Reset fit'),
-                ),
-              ),
-            ],
-            const SizedBox(height: 18),
-            const Text(
-              'Garment colour',
-              style: TextStyle(
-                color: ink,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final MapEntry(key: hex, value: color)
-                    in _shirtColors.entries)
-                  Semantics(
-                    label: 'Garment colour $hex',
-                    selected: _shirtColor == hex,
-                    button: true,
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => _setShirtColor(hex),
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: _shirtColor == hex ? accent : line,
-                            width: _shirtColor == hex ? 3 : 1,
+            SliverMainAxisGroup(
+              slivers: [
+                // The preview stays on screen while the fit and colour are changed.
+                if (isTryOnSupported)
+                  // A short screen has no room left for the sliders below it.
+                  MediaQuery.sizeOf(context).height >= 600
+                      ? PinnedHeaderSliver(child: _buildFitPreview())
+                      : SliverToBoxAdapter(child: _buildFitPreview()),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  sliver: SliverList.list(
+                    children: [
+                      if (isTryOnSupported) ...[
+                        const Text(
+                          'Artwork prints on the chest and back. Anything that reaches the collar, hood, pocket, sleeves or hem is cut off. The 3D preview updates as you move the sliders.',
+                          style: TextStyle(
+                            color: muted,
+                            fontSize: 12,
+                            height: 1.45,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SegmentedButton<String>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(value: 'front', label: Text('Front')),
+                            ButtonSegment(value: 'back', label: Text('Back')),
+                          ],
+                          selected: {_adjustedSide},
+                          onSelectionChanged: (selection) {
+                            setState(() {
+                              _saveAdjustmentDraft();
+                              _adjustedSide = selection.first;
+                              _loadAdjustmentDraft(
+                                _adjustedSide == 'front'
+                                    ? _frontAdjustment
+                                    : _backAdjustment,
+                              );
+                            });
+                          },
+                        ),
+                        _ArtworkFitSlider(
+                          label: 'Size',
+                          value: _draftScale,
+                          resetValue: 1,
+                          min: selectedModel.minPrintScale,
+                          max: maxPrintScale,
+                          divisions:
+                              ((maxPrintScale - selectedModel.minPrintScale) *
+                                      20)
+                                  .round(),
+                          valueLabel: '${(_draftScale * 100).round()}%',
+                          onChanged: (value) =>
+                              setState(() => _draftScale = value),
+                        ),
+                        _ArtworkFitSlider(
+                          label: 'Horizontal position',
+                          value: _draftOffsetX,
+                          resetValue: 0,
+                          min: -selectedModel.maxPrintOffset,
+                          max: selectedModel.maxPrintOffset,
+                          divisions: (selectedModel.maxPrintOffset * 80)
+                              .round(),
+                          valueLabel: '${(_draftOffsetX * 100).round()}%',
+                          onChanged: (value) =>
+                              setState(() => _draftOffsetX = value),
+                        ),
+                        _ArtworkFitSlider(
+                          label: 'Vertical position',
+                          value: _draftOffsetY,
+                          resetValue: 0,
+                          min: -selectedModel.maxPrintOffset,
+                          max: selectedModel.maxPrintOffset,
+                          divisions: (selectedModel.maxPrintOffset * 80)
+                              .round(),
+                          valueLabel: switch ((_draftOffsetY * 100).round()) {
+                            > 0 && final up => '$up% up',
+                            < 0 && final down => '${-down}% down',
+                            _ => '0%',
+                          },
+                          onChanged: (value) =>
+                              setState(() => _draftOffsetY = value),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Garment colour',
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final MapEntry(key: hex, value: color)
+                              in _shirtColors.entries)
+                            Semantics(
+                              label: 'Garment colour $hex',
+                              selected: _shirtColor == hex,
+                              button: true,
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => _setShirtColor(hex),
+                                child: Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: color,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: _shirtColor == hex ? accent : line,
+                                      width: _shirtColor == hex ? 3 : 1,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _matchShirtColorToArtwork,
+                          icon: const Icon(Icons.auto_awesome_rounded),
+                          label: const Text('Match colour to artwork'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            // Typed, so kept out of the pinned part: with the keyboard open the
+            // preview would cover it.
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+              sliver: SliverList.list(
+                children: [
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _shirtColorController,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Custom colour',
+                            hintText: '#RRGGBB',
+                            prefixIcon: Icon(Icons.tag_rounded),
+                          ),
+                          onSubmitted: _setShirtColor,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      IconButton.filledTonal(
+                        tooltip: 'Choose a custom garment colour',
+                        onPressed: _openColorPicker,
+                        icon: const Icon(Icons.colorize_rounded),
+                        style: IconButton.styleFrom(
+                          backgroundColor: Color(
+                            int.parse(_shirtColor.substring(1), radix: 16) +
+                                0xFF000000,
+                          ),
+                          foregroundColor: _contrastColor(
+                            Color(
+                              int.parse(_shirtColor.substring(1), radix: 16) +
+                                  0xFF000000,
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
-              ],
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: _matchShirtColorToArtwork,
-                icon: const Icon(Icons.auto_awesome_rounded),
-                label: const Text('Match colour to artwork'),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _shirtColorController,
-                    textCapitalization: TextCapitalization.characters,
+                  const SizedBox(height: 4),
+                  const Text(
+                    'The garment colour follows the artwork automatically. Transparent pixels are ignored; a custom colour can be selected.',
+                    style: TextStyle(color: muted, fontSize: 11),
+                  ),
+                  const SizedBox(height: 22),
+                  TextFormField(
+                    controller: _titleController,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(labelText: 'Design name'),
+                    validator: (value) {
+                      final title = value?.trim() ?? '';
+                      if (title.length < 2) return 'Use at least 2 characters.';
+                      if (title.length > 80) {
+                        return 'Keep it under 80 characters.';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _priceController,
+                    keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
-                      labelText: 'Custom colour',
-                      hintText: '#RRGGBB',
-                      prefixIcon: Icon(Icons.tag_rounded),
+                      labelText: 'Price',
+                      prefixText: '₱ ',
                     ),
-                    onSubmitted: _setShirtColor,
+                    validator: (value) {
+                      final price = int.tryParse(value?.trim() ?? '');
+                      if (price == null || price < 0) {
+                        return 'Enter a price in whole pesos.';
+                      }
+                      return null;
+                    },
                   ),
-                ),
-                const SizedBox(width: 10),
-                IconButton.filledTonal(
-                  tooltip: 'Choose a custom garment colour',
-                  onPressed: _openColorPicker,
-                  icon: const Icon(Icons.colorize_rounded),
-                  style: IconButton.styleFrom(
-                    backgroundColor: Color(
-                      int.parse(_shirtColor.substring(1), radix: 16) +
-                          0xFF000000,
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('category-$_category'),
+                    initialValue: _category,
+                    decoration: const InputDecoration(labelText: 'Category'),
+                    items: [
+                      for (final category in _designCategories)
+                        DropdownMenuItem(
+                          value: category,
+                          child: Text(category),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _category = value ?? _category),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('gender-$_womenOnly'),
+                    initialValue: _effectiveGender,
+                    decoration: InputDecoration(
+                      labelText: 'Gender target',
+                      helperText: _womenOnly
+                          ? '${garmentModelForTemplate(_garmentTemplate).label} is women only.'
+                          : null,
                     ),
-                    foregroundColor: _contrastColor(
-                      Color(
-                        int.parse(_shirtColor.substring(1), radix: 16) +
-                            0xFF000000,
+                    items: const [
+                      DropdownMenuItem(value: 'women', child: Text('Women')),
+                      DropdownMenuItem(value: 'men', child: Text('Men')),
+                      DropdownMenuItem(value: 'unisex', child: Text('Unisex')),
+                    ],
+                    onChanged: _womenOnly
+                        ? null
+                        : (value) => setState(
+                            () => _genderTarget = value ?? _genderTarget,
+                          ),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    initialValue: _patternMode,
+                    decoration: const InputDecoration(
+                      labelText: 'Pattern mode',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'chest_graphic',
+                        child: Text('Chest graphic'),
                       ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'The garment colour follows the artwork automatically. Transparent pixels are ignored; a custom colour can be selected.',
-              style: TextStyle(color: muted, fontSize: 11),
-            ),
-            if (isTryOnSupported) ...[
-              const SizedBox(height: 18),
-              const Text(
-                '3D preview',
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 10),
-              // The web iframe swallows drags: leave room beside and below it.
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 20),
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: SizedBox(
-                  height: (MediaQuery.sizeOf(context).height * 0.4).clamp(
-                    220.0,
-                    340.0,
-                  ),
-                  child: TryOnView(
-                    src: tryOnPageUrl(
-                      mode: TryOnMode.viewer3d,
-                      autoRotate: false,
-                      modelFileName: Garment.modelFileNameFor(_garmentTemplate),
-                      patternMode: _patternMode,
-                      frontImageUrl:
-                          _frontPreviewUrl ??
-                          (_front == null
-                              ? null
-                              : '/tryon/preview/front.${_front!.extension}'),
-                      backImageUrl:
-                          _backPreviewUrl ??
-                          (_back == null
-                              ? null
-                              : '/tryon/preview/back.${_back!.extension}'),
-                    ),
-                    shirtColorHex: _shirtColor,
-                    frontAdjustment: _previewFrontAdjustment,
-                    backAdjustment: _previewBackAdjustment,
-                    frontArtworkBytes: _front?.bytes,
-                    frontArtworkMimeType: _front?.mimeType,
-                    backArtworkBytes: _back?.bytes,
-                    backArtworkMimeType: _back?.mimeType,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 22),
-            TextFormField(
-              controller: _titleController,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'Design name'),
-              validator: (value) {
-                final title = value?.trim() ?? '';
-                if (title.length < 2) return 'Use at least 2 characters.';
-                if (title.length > 80) return 'Keep it under 80 characters.';
-                return null;
-              },
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _priceController,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Price',
-                prefixText: '₱ ',
-              ),
-              validator: (value) {
-                final price = int.tryParse(value?.trim() ?? '');
-                if (price == null || price < 0) {
-                  return 'Enter a price in whole pesos.';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              key: ValueKey('category-$_category'),
-              initialValue: _category,
-              decoration: const InputDecoration(labelText: 'Category'),
-              items: [
-                for (final category in _designCategories)
-                  DropdownMenuItem(value: category, child: Text(category)),
-              ],
-              onChanged: (value) =>
-                  setState(() => _category = value ?? _category),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              key: ValueKey('gender-$_womenOnly'),
-              initialValue: _effectiveGender,
-              decoration: InputDecoration(
-                labelText: 'Gender target',
-                helperText: _womenOnly
-                    ? '${garmentModelForTemplate(_garmentTemplate).label} is women only.'
-                    : null,
-              ),
-              items: const [
-                DropdownMenuItem(value: 'women', child: Text('Women')),
-                DropdownMenuItem(value: 'men', child: Text('Men')),
-                DropdownMenuItem(value: 'unisex', child: Text('Unisex')),
-              ],
-              onChanged: _womenOnly
-                  ? null
-                  : (value) =>
-                        setState(() => _genderTarget = value ?? _genderTarget),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _patternMode,
-              decoration: const InputDecoration(labelText: 'Pattern mode'),
-              items: const [
-                DropdownMenuItem(
-                  value: 'chest_graphic',
-                  child: Text('Chest graphic'),
-                ),
-                DropdownMenuItem(
-                  value: 'all_over_pattern',
-                  child: Text('All-over pattern'),
-                ),
-                DropdownMenuItem(value: 'solid', child: Text('Solid fabric')),
-              ],
-              onChanged: (value) =>
-                  setState(() => _patternMode = value ?? _patternMode),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _fitCut,
-              decoration: const InputDecoration(labelText: 'Fit cut'),
-              items: const [
-                DropdownMenuItem(value: 'Fitted', child: Text('Fitted')),
-                DropdownMenuItem(value: 'Regular', child: Text('Regular')),
-                DropdownMenuItem(value: 'Relaxed', child: Text('Relaxed')),
-                DropdownMenuItem(value: 'Oversized', child: Text('Oversized')),
-              ],
-              onChanged: (value) => setState(() => _fitCut = value ?? _fitCut),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _impactTag,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Sustainability / impact tag',
-              ),
-              items: const [
-                DropdownMenuItem(
-                  value: 'Local small-batch piece',
-                  child: Text('Local small-batch piece'),
-                ),
-                DropdownMenuItem(
-                  value: 'upcycled materials',
-                  child: Text('Upcycled materials'),
-                ),
-                DropdownMenuItem(
-                  value: 'natural materials',
-                  child: Text('Natural materials'),
-                ),
-                DropdownMenuItem(
-                  value: 'community made',
-                  child: Text('Community made'),
-                ),
-              ],
-              onChanged: (value) =>
-                  setState(() => _impactTag = value ?? _impactTag),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Made to order'),
-              subtitle: const Text(
-                'Produced after a shopper makes an inquiry.',
-              ),
-              value: _isMadeToOrder,
-              onChanged: (value) => setState(() => _isMadeToOrder = value),
-            ),
-            const SizedBox(height: 8),
-            _SizeChartBuilder(
-              initialChart: _sizeChart,
-              onChanged: (chart) => _sizeChart = chart,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _descriptionController,
-              minLines: 3,
-              maxLines: 6,
-              decoration: const InputDecoration(
-                labelText: 'Description (optional)',
-                alignLabelWithHint: true,
-              ),
-            ),
-            const SizedBox(height: 22),
-            FilledButton.icon(
-              onPressed: _isUploading ? null : _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: ink,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(0, 52),
-              ),
-              icon: _isUploading
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
+                      DropdownMenuItem(
+                        value: 'all_over_pattern',
+                        child: Text('All-over pattern'),
                       ),
-                    )
-                  : const Icon(Icons.cloud_upload_outlined),
-              label: Text(_isUploading ? 'Uploading…' : 'Submit for review'),
+                      DropdownMenuItem(
+                        value: 'solid',
+                        child: Text('Solid fabric'),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _patternMode = value ?? _patternMode),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    initialValue: _fitCut,
+                    decoration: const InputDecoration(labelText: 'Fit cut'),
+                    items: const [
+                      DropdownMenuItem(value: 'Fitted', child: Text('Fitted')),
+                      DropdownMenuItem(
+                        value: 'Regular',
+                        child: Text('Regular'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Relaxed',
+                        child: Text('Relaxed'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Oversized',
+                        child: Text('Oversized'),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _fitCut = value ?? _fitCut),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    initialValue: _impactTag,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Sustainability / impact tag',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'Local small-batch piece',
+                        child: Text('Local small-batch piece'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'upcycled materials',
+                        child: Text('Upcycled materials'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'natural materials',
+                        child: Text('Natural materials'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'community made',
+                        child: Text('Community made'),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _impactTag = value ?? _impactTag),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Made to order'),
+                    subtitle: const Text(
+                      'Produced after a shopper makes an inquiry.',
+                    ),
+                    value: _isMadeToOrder,
+                    onChanged: (value) =>
+                        setState(() => _isMadeToOrder = value),
+                  ),
+                  const SizedBox(height: 8),
+                  _SizeChartBuilder(
+                    initialChart: _sizeChart,
+                    onChanged: (chart) => _sizeChart = chart,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _descriptionController,
+                    minLines: 3,
+                    maxLines: 6,
+                    decoration: const InputDecoration(
+                      labelText: 'Description (optional)',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  FilledButton.icon(
+                    onPressed: _isUploading ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ink,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 52),
+                    ),
+                    icon: _isUploading
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.cloud_upload_outlined),
+                    label: Text(
+                      _isUploading ? 'Uploading…' : 'Submit for review',
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -2569,10 +2628,14 @@ class _ArtworkFitSlider extends StatelessWidget {
     required this.divisions,
     required this.valueLabel,
     required this.onChanged,
+    this.resetValue,
   });
 
   final String label;
   final double value;
+
+  /// Adds a small button that puts the slider back here.
+  final double? resetValue;
   final double min;
   final double max;
   final int divisions;
@@ -2598,6 +2661,13 @@ class _ArtworkFitSlider extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
+          if (resetValue case final reset?)
+            IconButton(
+              tooltip: 'Reset ${label.toLowerCase()}',
+              iconSize: 18,
+              onPressed: value == reset ? null : () => onChanged(reset),
+              icon: const Icon(Icons.restart_alt_rounded),
+            ),
         ],
       ),
       Slider(

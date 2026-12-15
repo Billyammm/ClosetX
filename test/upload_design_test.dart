@@ -171,6 +171,76 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the preview stays above the fit sliders, which reset', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: UploadDesignScreen()));
+    await tester.pumpAndSettle();
+
+    final slider = find.byType(Slider);
+    await tester.dragUntilVisible(
+      find.text('Garment colour'),
+      find.byType(CustomScrollView),
+      const Offset(0, -60),
+    );
+    // That leaves the colours at the top: back up to the last slider.
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 320));
+    await tester.pumpAndSettle();
+    final preview = find.byType(TryOnView);
+    expect(tester.getRect(preview).top, greaterThan(kToolbarHeight));
+    for (final label in ['Size', 'Vertical position']) {
+      expect(
+        tester.getRect(find.text(label)).top,
+        greaterThan(tester.getRect(preview).bottom),
+      );
+      expect(tester.getRect(find.text(label)).bottom, lessThan(800));
+    }
+
+    void set(int index, double value) =>
+        tester.widget<Slider>(slider.at(index)).onChanged!(value);
+    PrintFitAdjustment fit() =>
+        tester.widget<TryOnView>(preview).frontAdjustment;
+    set(0, 1.5);
+    set(2, 0.4);
+    await tester.pumpAndSettle();
+    expect(find.text('40% up'), findsOneWidget);
+    await tester.tap(find.byTooltip('Reset vertical position'));
+    await tester.pumpAndSettle();
+    expect((fit().scale, fit().offsetY), (1.5, 0));
+
+    set(2, -0.4);
+    await tester.pumpAndSettle();
+    expect(find.text('40% down'), findsOneWidget);
+    await tester.tap(find.text('Reset all'));
+    await tester.pumpAndSettle();
+    expect((fit().scale, fit().offsetX, fit().offsetY), (1, 0, 0));
+
+    // Typing a colour: the preview moves out of the way.
+    final colour = find.widgetWithText(TextField, 'Custom colour');
+    await tester.dragUntilVisible(
+      colour,
+      find.byType(CustomScrollView),
+      const Offset(0, -60),
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.showKeyboard(colour);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(colour).top,
+      greaterThanOrEqualTo(
+        // Still there, so scrolling back does not load the 3D page again.
+        tester.getRect(find.byType(TryOnView, skipOffstage: false)).bottom,
+      ),
+    );
+    expect(tester.getRect(colour).bottom, lessThanOrEqualTo(480));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a shirt mockup is flagged, cleaned, and colours the garment', (
     tester,
   ) async {
@@ -238,5 +308,28 @@ void main() {
     await settleArtwork(tester);
     expect(warning, findsNothing);
     expect(preview().shirtColorHex, '#102030');
+
+    // The 3D page swaps #F2F2F2 for the artwork's colour, so it is never sent.
+    Future<void> tapSwatch(String hex) async {
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              widget.properties.label == 'Garment colour $hex',
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await tapSwatch('#E8D9C0');
+    await tapSwatch('#FEFEFE');
+    expect(preview().shirtColorHex, '#FEFEFE');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Custom colour'),
+      '#f2f2f2',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(preview().shirtColorHex, '#F3F3F3');
   });
 }
