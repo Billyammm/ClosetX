@@ -29,11 +29,13 @@ class LoginFailure implements Exception {
 }
 
 class SessionStore extends ChangeNotifier {
-  SessionStore({ClosetXRepository? repository})
-    : _repository = repository ?? ClosetXRepository() {
+  /// [client] replaces the app's Supabase client in tests.
+  SessionStore({ClosetXRepository? repository, SupabaseClient? client})
+    : _repository = repository ?? ClosetXRepository(),
+      _testClient = client {
     // A failure here is retried by the next ensureGuestIdentity call.
     ensureGuestIdentity().ignore();
-    final client = supabaseClient;
+    client ??= supabaseClient;
     if (client == null) return;
     _authSubscription = client.auth.onAuthStateChange.listen(
       (state) => _syncUser(state.session?.user),
@@ -44,6 +46,7 @@ class SessionStore extends ChangeNotifier {
   }
 
   final ClosetXRepository _repository;
+  final SupabaseClient? _testClient;
   StreamSubscription<AuthState>? _authSubscription;
   String? _userId;
   UserProfile? _profile;
@@ -183,7 +186,7 @@ class SessionStore extends ChangeNotifier {
   }
 
   SupabaseClient get _client {
-    final client = supabaseClient;
+    final client = _testClient ?? supabaseClient;
     if (client == null) {
       throw const AuthException(
         'Supabase configuration is missing. Build with '
@@ -194,61 +197,23 @@ class SessionStore extends ChangeNotifier {
   }
 
   Future<void> signIn({required String email, required String password}) async {
-    dynamic response;
+    final FunctionResponse response;
     try {
       response = await _client.functions.invoke(
         'login-with-lockout',
         body: {'email': email, 'password': password},
       );
+    } on FunctionException catch (error) {
+      final details = error.details;
+      throw LoginFailure(
+        status: error.status,
+        body: details is Map ? Map<String, dynamic>.from(details) : const {},
+      );
     } catch (error) {
-      // Network errors have none of the fields read below.
-      if (isTransientNetworkError(error)) {
-        throw const LoginFailure(status: 0, body: {});
-      }
-      final dynamic exception = error;
-      final dynamic statusValue = exception.status ?? exception.statusCode;
-      final int status = statusValue is int
-          ? statusValue
-          : statusValue is num
-          ? statusValue.toInt()
-          : 0;
-      final details = exception.details;
-      final context = exception.context;
-      Map<String, dynamic> body = const {};
-      if (details is Map) {
-        body = Map<String, dynamic>.from(details);
-      } else if (details is String) {
-        try {
-          final decoded = jsonDecode(details);
-          if (decoded is Map) body = Map<String, dynamic>.from(decoded);
-          if (decoded is String) body = {'error': decoded};
-        } catch (_) {
-          if (details.trim().isNotEmpty) {
-            body = {'error': details.trim()};
-          }
-        }
-        if (body.isEmpty && details.trim().isNotEmpty) {
-          body = {'error': details.trim()};
-        }
-      }
-      if (body.isEmpty && context is Map) {
-        body = Map<String, dynamic>.from(context);
-      }
-      if (body.isEmpty && exception.reasonPhrase is String) {
-        final reasonPhrase = exception.reasonPhrase as String;
-        if (reasonPhrase.trim().isNotEmpty) {
-          body = {'error': reasonPhrase.trim()};
-        }
-      }
-      throw LoginFailure(status: status, body: body);
+      if (!isTransientNetworkError(error)) rethrow;
+      throw const LoginFailure(status: 0, body: {});
     }
 
-    if (response.status < 200 || response.status >= 300) {
-      final body = response.data is Map
-          ? Map<String, dynamic>.from(response.data as Map)
-          : const <String, dynamic>{};
-      throw LoginFailure(status: response.status as int, body: body);
-    }
     final body = response.data is Map ? response.data as Map : const {};
     final accessToken = body['accessToken'];
     final refreshToken = body['refreshToken'];

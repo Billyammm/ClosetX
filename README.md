@@ -142,10 +142,11 @@ To use a Chromium browser other than Chrome (for example Brave), set
 `CHROME_EXECUTABLE` to its `.exe` first.
 
 Use `flutter analyze` to check the project and `flutter test` to run the app
-tests. The dashboard's model names and the try-on print areas have Node tests:
+tests. The dashboard's model names, the try-on print areas and the login and
+password reset functions have Node tests:
 
 ```powershell
-node --test test/admin_dashboard_model_test.mjs test/tryon_print_bounds_test.mjs
+node --test test/admin_dashboard_model_test.mjs test/tryon_print_bounds_test.mjs test/auth_functions_test.mjs
 ```
 
 ### App update notifications
@@ -199,15 +200,19 @@ opens the same download.
      enough for a busy day.
    - **Authentication → URL Configuration:** the redirect URLs must include
      the web URL and `closetx://login-callback/` (already needed for Google).
-   - Delete the old sign-up functions, which created accounts without
-     confirmation: `supabase functions delete create-designer-account` and
-     `supabase functions delete create-shopper-account`.
 
-   **Lockout and password reset.**
-   - Apply `supabase/migrations/20261217000000_auth_hardening.sql`, then
-     `20261218000000_timer_only_lockout.sql`. Wrong passwords only cause
-     timed locks (3 tries each: 30 s, 1 min, then 5 min, repeating); no
-     account needs an admin to unlock it.
+   **Login and password reset.**
+   - Wrong passwords never lock an account or a connection.
+     `login-with-lockout` keeps its old name because released apps call it,
+     but it only checks the password. The app shakes both fields and, after
+     every third wrong password in a row, pauses its **Log in** button for 15
+     seconds, then 30. That pause is only on screen: it does not stop a script
+     from guessing, so give every admin account a long, unique password.
+   - "Forgot password" sends at most 3 emails per account per hour. It counts
+     with `claim_password_reset_request` from
+     `20270103000000_atomic_ip_limits.sql`, so apply that migration before
+     deploying `password-security`. The login functions in the same file are
+     not used.
    - Deploy the changed functions with the Supabase CLI:
 
    These two are called before anyone is signed in, so they were deployed
@@ -220,9 +225,9 @@ opens the same download.
 
    - In **Authentication → Hooks**, add a **Customize Access Token (JWT)
      Claims** hook using the Postgres function
-     `public.closetx_access_token_hook`. It refuses tokens for admin-locked
-     accounts and password sign-ins during a timed lockout, including
-     sign-ins that call Supabase Auth directly instead of `login-with-lockout`.
+     `public.closetx_access_token_hook`. It refuses tokens for accounts locked
+     in the database. Nothing locks accounts any more, so it is only a way for
+     an administrator to block one by hand.
 
    Accounts already confirmed are unaffected. An unconfirmed account can be
    confirmed in **Authentication → Users**, or by its owner through
@@ -255,6 +260,7 @@ Apply these before releasing an app version that uses them:
 | `20261222000000_avatars_bucket.sql` | profile photo uploads fail |
 | `20261231000000_polo_styles_and_chest_logos.sql` | polo designs and small chest logos are rejected on submit |
 | `20270101000000_sleeveless_dress.sql` | sleeveless dress designs are rejected on submit |
+| `20270103000000_atomic_ip_limits.sql` | password reset emails are not sent |
 
 `20261019200000_backfill_design_review_notifications.sql` adds unread
 notifications for past design decisions that have a review timestamp. Decisions

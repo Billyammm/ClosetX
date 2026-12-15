@@ -4,7 +4,7 @@ Read this first, then `README.md` for the task at hand. This file is a map and a
 
 ## What this is
 
-Flutter fashion marketplace (capstone) for local designers and shoppers. Shoppers browse published T-shirt designs, view them in 3D or with the camera, keep a Fitting List, and message designers. Designers apply, get approved, create a brand, upload front/back artwork, submit designs for admin review, and publish once approved. The admin dashboard reviews applications, designs, accounts/lockouts, feedback, and analytics.
+Flutter fashion marketplace (capstone) for local designers and shoppers. Shoppers browse published T-shirt designs, view them in 3D or with the camera, keep a Fitting List, and message designers. Designers apply, get approved, create a brand, upload front/back artwork, submit designs for admin review, and publish once approved. The admin dashboard reviews applications, designs, accounts, feedback, and analytics.
 
 Stack: Flutter 3.47.9 / Dart `^3.8.0`; Supabase (Auth, Postgres + RLS, Storage, Realtime, Edge Functions); Vercel (shopper web at repo root; admin dashboard in a separate project rooted at `admin-dashboard`); GitHub Releases for APKs; Unity AR scaffold is separate and not wired in.
 
@@ -22,7 +22,7 @@ Stack: Flutter 3.47.9 / Dart `^3.8.0`; Supabase (Auth, Postgres + RLS, Storage, 
 | `lib/widgets/tryon_view_web.dart`, `tryon_view_stub.dart` | Embed/bridge the try-on page (web iframe / Android WebView) | Try-on integration |
 | `web/tryon/index.html`, `shirt.glb`, `crop_top_women.glb`, `polo.glb`, `button_down_polo.glb`, `hoodie.glb`, `dress.glb`, `dress_sleeveless.glb` | three.js + MediaPipe runtime; try-on visuals and behavior | Try-on changes (not the Flutter app) |
 | `supabase/migrations/*.sql` | Schema, timestamp order. Base is `20261006000000`; later files are additive | Schema changes. Read the newest first for current shape, base for origin |
-| `supabase/functions/*/index.ts` | 5 Edge Functions: lockout, password reset, designer application review, admin removal functions (sign-up uses Supabase Auth directly) | Auth/admin/server logic |
+| `supabase/functions/*/index.ts` | 5 Edge Functions: login (`login-with-lockout`, which no longer locks anyone), password reset, designer application review, admin removal functions (sign-up uses Supabase Auth directly) | Auth/admin/server logic |
 | `admin-dashboard/` | Separate static dashboard (`VERSION` 1.2.8), own Supabase client, admin moderation/charts | Dashboard changes |
 | `scripts/install-latest-app.ps1` / `.cmd` | Release installer that rebuilds and installs the signed APK | Android updates |
 | `scripts/serve-web.mjs` | Serves a finished `build/web` at http://localhost:8080 | Checking a release web build |
@@ -43,7 +43,7 @@ Ignore for exploration: `node_modules/`, `.dart_tool/`, `build/`, `android/.grad
 
 ## Data shape (minimum viable map)
 
-- `profiles`: id → `auth.users`, email, full_name, role, designer_status, rejection/review timestamps, fit_profile, lockout counters.
+- `profiles`: id → `auth.users`, email, full_name, role, designer_status, rejection/review timestamps, fit_profile, lockout counters (no longer used).
 - `brands`: one per approved designer; `owner_id` → `profiles`.
 - `designs`: brand_id, designer_id, title, description, price, category, shirt_color, front/back images + paths, thumbnail, review_status, is_published, rejection/review, print-fit scale/offset, size chart, made-to-order.
 - `design_reviews`, `saved_designs`, `feedback`, `designer_application_notifications` (every signed-in user's feed despite the name: `designer_id` = recipient; types `application_decision`, `design_saved`, `design_review_decision`, `new_release`, `app_update`, `inactivity_nudge`; `dedupe_key` unique per recipient).
@@ -58,7 +58,7 @@ Ignore for exploration: `node_modules/`, `.dart_tool/`, `build/`, `android/.grad
 1. **Designer application → approval:** sign up as designer (`designer_status = pending`) → admin accepts in dashboard → `approved` → can create a brand and upload designs. Rejection stores a reason.
 2. **Design lifecycle:** upload front/back artwork (10 MB, PNG/JPEG/WebP) + price/category/color → submit (pending, unpublished) → admin reviews → approved → published. Designer edits reset review to pending/unpublished via trigger. Admin can hide/delete.
 3. **Shopper:** browse as guest or signed in → open design → 3D/camera try-on → save to Fitting List (account required) or message/inquire. Saves are private; save counts are visible to designer/admin. Signed-in users get the Discover bell (`NotificationsButton` / `NotificationHistory` in `discover_screen.dart`): shoppers see System (app update, inactivity nudge via `lib/services/system_notifications.dart`) and New releases (brands whose bell they turned on).
-4. **Admin:** dashboard login (admin app metadata) → applications, design approvals, feedback, charts. Wrong passwords only cause timed cooldowns (30 s, 1 min, then 5 min); there is no permanent lock and no admin unlock. Removal functions clean Storage objects and delete Auth users (service role server-side only).
+4. **Admin:** dashboard login (admin app metadata) → applications, design approvals, feedback, charts. Wrong passwords never lock an account or a connection; the app's login screen pauses its button for 15 s, then 30 s, after every third one. Removal functions clean Storage objects and delete Auth users (service role server-side only).
 5. **Try-on:** design row → front/back image URLs, shirt color, model (`polo.glb`, `button_down_polo.glb`, `hoodie.glb`, `crop_top_women.glb` for every crop top, `dress.glb` or `dress_sleeveless.glb` for dresses: crop tops and dresses are women only; anything else `shirt.glb`), pattern mode, size, print-fit scale/offset → `postMessage` to the try-on page → 3D or camera overlay. Artwork prints on the chest and back only, cut off at each model's `zone` in `GARMENTS` before the collar, sleeves and hem (all-over patterns cover the whole garment; on a dress they repeat as fabric, 4 to 40 cm, tinted by the shirt color, with the same image saved as front and back); transparent areas show the shirt color, which is auto-matched from artwork.
 
 ## Commands
@@ -92,7 +92,7 @@ Deploy:
 - **Web:** push to `main` → `web-deploy.yml` builds release web and deploys to Vercel (main-only, cancel-in-progress).
 - **Android:** push annotated tag `vX.Y.Z` → `android-release.yml` builds a signed APK and publishes a GitHub Release.
 - **Admin dashboard:** separate Vercel project, root `admin-dashboard`; build runs `node prepare-tryon.mjs`; set `SUPABASE_URL` and `SUPABASE_ANON_KEY` (never service_role); bump `admin-dashboard/VERSION` and tag `admin-dashboard-vX.Y.Z`.
-- **Migrations:** fresh project = all `supabase/migrations/*.sql` in timestamp order. Existing project = do not rerun the base schema; apply only missing additive migrations and verify in Supabase history. Date a new migration after the newest file (`20270102000000_storage_owner_read.sql`), not by today's date. `20261020100000_design_print_fit_adjustments.sql` is required before deploying this app version (columns are queried/written unconditionally). `20261231000000_polo_styles_and_chest_logos.sql` is required before releasing the polos and hoodie (submits fail without it). `20270101000000_sleeveless_dress.sql` is required before releasing the sleeveless dress (its submits fail without it). The README's six-item list predates later migrations (account security, bulk shirt colors, sizing/communication).
+- **Migrations:** fresh project = all `supabase/migrations/*.sql` in timestamp order. Existing project = do not rerun the base schema; apply only missing additive migrations and verify in Supabase history. Date a new migration after the newest file (`20270103000000_atomic_ip_limits.sql`), not by today's date. `20261020100000_design_print_fit_adjustments.sql` is required before deploying this app version (columns are queried/written unconditionally). `20261231000000_polo_styles_and_chest_logos.sql` is required before releasing the polos and hoodie (submits fail without it). `20270101000000_sleeveless_dress.sql` is required before releasing the sleeveless dress (its submits fail without it). `20270103000000_atomic_ip_limits.sql` is required before deploying `password-security` (reset emails are not sent without it). The README's six-item list predates later migrations (account security, bulk shirt colors, sizing/communication).
 
 ## Hard rules / gotchas
 
@@ -120,7 +120,7 @@ Deploy:
 | New catalog field | Migration + `NewDesign`/`Garment` + repository select/mapping + screens |
 | New screen/feature | `lib/screens` + `lib/app.dart` nav + state if needed |
 | New table/RPC | Migration + repository or Edge Function; update dashboard if it reads it |
-| Auth/lockout/password reset | `login-with-lockout`, `password-security` + security migrations (`20261218000000_timer_only_lockout.sql`) |
+| Login/password reset | `login-with-lockout`, `password-security`; cooldown and shake in `LoginScreen` (`account_screens.dart`). The lockout columns and functions in the security migrations are no longer used |
 | Designer application review | Dashboard JS + `review-designer-application` (email) + `profiles` status |
 | Design approval / print fit | Dashboard + `admin-remove-design`; print-fit migration for new columns |
 | Try-on visuals/behavior | `web/tryon/index.html`, `web/tryon/*.glb`, `tryon_view_web.dart`/`tryon_view_stub.dart`, model params |
