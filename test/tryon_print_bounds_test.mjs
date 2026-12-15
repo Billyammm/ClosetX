@@ -86,3 +86,41 @@ test('only garments with a second UV set use the fabric print', () => {
     assert.equal('TEXCOORD_1' in cloth.primitives[0].attributes, Boolean(garment.fabric), name);
   }
 });
+
+test('fabric prints right-side up on both dresses, front and back', () => {
+  assert.match(page, /texture2D\(uFront, vFabricUv \/ uFabricTile\)/); // no flip in the shader
+  assert.match(page, /texture\.flipY = false/); // so image rows run top to bottom, as v must
+  for (const name of Object.keys(GARMENTS).filter((key) => GARMENTS[key].fabric)) {
+    const glb = fs.readFileSync(new URL(`../web/tryon/${name}`, import.meta.url));
+    const jsonLength = glb.readUInt32LE(12);
+    const { accessors, bufferViews, meshes } = JSON.parse(glb.subarray(20, 20 + jsonLength));
+    const { attributes, indices } = meshes.find((mesh) => mesh.name.startsWith('Shirt')).primitives[0];
+    const read = (index, size) => {
+      const { bufferView, byteOffset = 0, componentType, count } = accessors[index];
+      const view = bufferViews[bufferView];
+      const start = 28 + jsonLength + (view.byteOffset ?? 0) + byteOffset;
+      const [method, bytes] = { 5123: ['readUInt16LE', 2], 5125: ['readUInt32LE', 4], 5126: ['readFloatLE', 4] }[componentType];
+      const stride = view.byteStride ?? size * bytes;
+      return Array.from({ length: count }, (_, row) => Array.from(
+        { length: size }, (_, column) => glb[method](start + row * stride + column * bytes)));
+    };
+    const positions = read(attributes.POSITION, 3);
+    const uvs = read(attributes.TEXCOORD_1, 2);
+    const triangles = read(indices, 1).flat();
+    const down = { front: 0, back: 0 };
+    const total = { front: 0, back: 0 };
+    for (let i = 0; i < triangles.length; i += 3) {
+      const [a, b, c] = triangles.slice(i, i + 3);
+      const [du1, dv1] = [uvs[b][0] - uvs[a][0], uvs[b][1] - uvs[a][1]];
+      const [du2, dv2] = [uvs[c][0] - uvs[a][0], uvs[c][1] - uvs[a][1]];
+      const area = du1 * dv2 - du2 * dv1;
+      if (Math.abs(area) < 1e-12) continue;
+      // How height changes as v grows: negative means v runs down the cloth.
+      const rise = (du1 * (positions[c][1] - positions[a][1]) - du2 * (positions[b][1] - positions[a][1])) / area;
+      const side = positions[a][2] > 0 ? 'front' : 'back';
+      total[side] += Math.abs(area);
+      if (rise < 0) down[side] += Math.abs(area);
+    }
+    for (const side of ['front', 'back']) assert.ok(down[side] / total[side] > .9, `${name} ${side}`);
+  }
+});

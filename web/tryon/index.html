@@ -319,7 +319,8 @@ if (gl_FrontFacing || (uFabric > 0.5 && uPatternMode > 0.5)) {
   } else if (uPatternMode < 1.5 && uFabric > 0.5) {
     // White cloth shows the swatch's own colours; any other colour dyes it.
     if (uHasFront > 0.5) {
-      printColor = texture2D(uFront, vec2(vFabricUv.x, -vFabricUv.y) / uFabricTile);
+      // The second UV set and image rows both run top to bottom.
+      printColor = texture2D(uFront, vFabricUv / uFabricTile);
       printColor.rgb *= diffuseColor.rgb;
     }
   } else if (uPatternMode < 1.5) {
