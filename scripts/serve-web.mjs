@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Static file server for the ClosetX Flutter web build.
 //
-//   node tools/serve-web.mjs            -> http://localhost:8080
-//   node tools/serve-web.mjs --port 5000
+//   node scripts/serve-web.mjs          -> http://localhost:8080
+//   node scripts/serve-web.mjs --port 5000
 //
 // Serves `build/web` (run `flutter build web` first). Unknown paths fall back
 // to index.html so Flutter's router owns navigation instead of the server.

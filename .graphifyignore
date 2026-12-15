@@ -4,6 +4,5 @@ ios/Runner/Assets.xcassets/
 macos/Runner/Assets.xcassets/
 web/icons/
 web/favicon.png
-admin-dashboard/assets/logo.png
 CMakeLists.txt
 graphify-out/

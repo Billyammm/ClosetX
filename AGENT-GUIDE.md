@@ -1,6 +1,6 @@
 # ClosetX — Agent Guide
 
-Read this first, then `README.md` for the task at hand. This file is a map and a set of guardrails, not a replacement for the README or the code. System graph: `ClosetX-System-Graph.svg`.
+Read this first, then `README.md` for the task at hand. This file is a map and a set of guardrails, not a replacement for the README or the code. System graph: `architecture/system-graph.svg` (outdated, see the doc map).
 
 ## What this is
 
@@ -25,6 +25,7 @@ Stack: Flutter 3.47.9 / Dart `^3.8.0`; Supabase (Auth, Postgres + RLS, Storage, 
 | `supabase/functions/*/index.ts` | 5 Edge Functions: lockout, password reset, designer application review, admin removal functions (sign-up uses Supabase Auth directly) | Auth/admin/server logic |
 | `admin-dashboard/` | Separate static dashboard (`VERSION` 1.2.8), own Supabase client, admin moderation/charts | Dashboard changes |
 | `scripts/install-latest-app.ps1` / `.cmd` | Release installer that rebuilds and installs the signed APK | Android updates |
+| `scripts/serve-web.mjs` | Serves a finished `build/web` at http://localhost:8080 | Checking a release web build |
 | `.github/workflows/*` | `web-deploy.yml` (main → Vercel) and `android-release.yml` (`v*` tag → signed APK + GitHub Release) | CI/deploy changes |
 | `unity-mvp/` | Standalone AR scaffold (AR Foundation/ARCore), **not wired** | Only if asked about that MVP |
 | `legacy/`, `supabase/legacy-migrations/` | Archived reference; not active behavior | Do not use for active work |
@@ -91,7 +92,7 @@ Deploy:
 - **Web:** push to `main` → `web-deploy.yml` builds release web and deploys to Vercel (main-only, cancel-in-progress).
 - **Android:** push annotated tag `vX.Y.Z` → `android-release.yml` builds a signed APK and publishes a GitHub Release.
 - **Admin dashboard:** separate Vercel project, root `admin-dashboard`; build runs `node prepare-tryon.mjs`; set `SUPABASE_URL` and `SUPABASE_ANON_KEY` (never service_role); bump `admin-dashboard/VERSION` and tag `admin-dashboard-vX.Y.Z`.
-- **Migrations:** fresh project = all `supabase/migrations/*.sql` in timestamp order. Existing project = do not rerun the base schema; apply only missing additive migrations and verify in Supabase history. `20261020100000_design_print_fit_adjustments.sql` is required before deploying this app version (columns are queried/written unconditionally). `20261231000000_polo_styles_and_chest_logos.sql` is required before releasing the polos and hoodie (submits fail without it). `20270101000000_sleeveless_dress.sql` is required before releasing the sleeveless dress (its submits fail without it). The README's six-item list predates later migrations (account security, bulk shirt colors, sizing/communication).
+- **Migrations:** fresh project = all `supabase/migrations/*.sql` in timestamp order. Existing project = do not rerun the base schema; apply only missing additive migrations and verify in Supabase history. Date a new migration after the newest file (`20270102000000_storage_owner_read.sql`), not by today's date. `20261020100000_design_print_fit_adjustments.sql` is required before deploying this app version (columns are queried/written unconditionally). `20261231000000_polo_styles_and_chest_logos.sql` is required before releasing the polos and hoodie (submits fail without it). `20270101000000_sleeveless_dress.sql` is required before releasing the sleeveless dress (its submits fail without it). The README's six-item list predates later migrations (account security, bulk shirt colors, sizing/communication).
 
 ## Hard rules / gotchas
 
@@ -135,5 +136,5 @@ Deploy:
 
 - `README.md` — authoritative human setup/deploy/migrations/accounts/try-on.
 - This file — orientation + guardrails.
-- `ClosetX-System-Graph.svg` — architecture overview.
+- `architecture/` — system and architecture diagrams. Outdated: drawn for `v1.0.10`, so trust the code and migrations over them.
 - Code comments in `closetx_repository.dart`, `closet_store.dart`, and the migrations are authoritative for exact behavior.
