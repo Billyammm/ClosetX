@@ -16,8 +16,11 @@ const context = vm.createContext({
 vm.runInContext(`${cut('const GARMENTS = {', '\n};')}\n${cut('function fitRect(', '\n}')}
 ${cut('const FABRIC_TILE', ';')}
 ${cut('function fabricTile(', '\n}')}
-this.GARMENTS = GARMENTS; this.fitRect = fitRect; this.fabricTile = fabricTile;`, context);
-const { GARMENTS, fitRect, fabricTile } = context;
+${cut('const HEM_FOLLOW', ';')}
+${cut('const HEM_MAX_LAG', ';')}
+${cut('function followHem(', '\n}')}
+this.GARMENTS = GARMENTS; this.fitRect = fitRect; this.fabricTile = fabricTile; this.followHem = followHem;`, context);
+const { GARMENTS, fitRect, fabricTile, followHem } = context;
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
 
 test('every default print lies inside its garment’s print zone', () => {
@@ -91,6 +94,27 @@ test('gowns print like the dress and only their hems follow slowly', () => {
   assert.deepEqual(slow, ['gown_slim.glb', 'gown_flared.glb']);
   assert.match(page, /const HEM_FOLLOW = 0\.25;/); // every other garment
   assert.match(page, /current\.slerp\(target, activeGarment\.hemFollow \?\? HEM_FOLLOW\)/);
+});
+
+test('a hem never trails the hips by more than 15 degrees, and still catches up slowly', () => {
+  // One axis is enough here: an angle with three.js's Quaternion method names.
+  const turn = (degrees) => ({
+    degrees,
+    slerp(to, share) { this.degrees += (to.degrees - this.degrees) * share; return this; },
+    angleTo(to) { return Math.abs(to.degrees - this.degrees) * Math.PI / 180; },
+    rotateTowards(to, step) {
+      const angle = this.angleTo(to);
+      return angle === 0 ? this : this.slerp(to, Math.min(1, step / angle));
+    },
+  });
+  for (const [name, share] of [['gown_slim.glb', .07], ['gown_flared.glb', .07], ['dress_sleeveless.glb', .25]]) {
+    context.activeGarment = GARMENTS[name];
+    near(followHem(turn(0), turn(120)).degrees, 105); // a quick turn, either way
+    near(followHem(turn(0), turn(-120)).degrees, -105);
+    near(followHem(turn(0), turn(10)).degrees, 10 * share); // a small one is left alone
+    near(followHem(turn(10), turn(10)).degrees, 10);
+  }
+  assert.match(page, /tracking\.hem\[name\] = followHem\(current, target\)/);
 });
 
 test('only garments with a second UV set use the fabric print', () => {
