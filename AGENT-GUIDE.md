@@ -1,6 +1,6 @@
 # ClosetX — Agent Guide
 
-Read this first, then `README.md` for the task at hand. This file is a map and a set of guardrails, not a replacement for the README or the code. System graph: `architecture/system-graph.svg` (outdated, see the doc map).
+Read this first, then `README.md` for the task at hand. This file is a map and a set of guardrails, not a replacement for the README or the code. System graph: `architecture/system-graph.svg` (drawn for `v1.3.0`).
 
 ## What this is
 
@@ -136,5 +136,5 @@ Deploy:
 
 - `README.md` — authoritative human setup/deploy/migrations/accounts/try-on.
 - This file — orientation + guardrails.
-- `architecture/` — system and architecture diagrams. Outdated: drawn for `v1.0.10`, so trust the code and migrations over them.
+- `architecture/` — system and architecture diagrams, drawn for `v1.3.0`. If they disagree with the code or migrations, trust those.
 - Code comments in `closetx_repository.dart`, `closet_store.dart`, and the migrations are authoritative for exact behavior.
