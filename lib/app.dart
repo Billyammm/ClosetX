@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'screens/account_screens.dart';
 import 'screens/closet_screens.dart';
@@ -8,6 +9,7 @@ import 'screens/messaging_screens.dart';
 import 'state/closet_store.dart';
 import 'state/session_store.dart';
 import 'theme.dart';
+import 'widgets/quick_tour.dart';
 
 class ClosetXApp extends StatefulWidget {
   const ClosetXApp({super.key});
@@ -78,6 +80,40 @@ class _ClosetShellState extends State<ClosetShell> {
 
   /// The inbox is built on first visit, so its stream does not start early.
   bool _inboxOpened = false;
+
+  /// Tours already started in this run, so none shows twice.
+  final _toursStarted = <TourRole>{};
+
+  // Runs again when the session changes or a page above the tabs closes.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final role = _tourRole();
+    if (role != null) _showTourOnce(role);
+  }
+
+  /// Null while the role is loading or another page or dialog is on top.
+  TourRole? _tourRole() {
+    final role = TourRole.of(SessionScope.of(context));
+    return ModalRoute.isCurrentOf(context) == true ? role : null;
+  }
+
+  Future<void> _showTourOnce(TourRole role) async {
+    if (_toursStarted.contains(role)) return;
+    final bool seen;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      seen = preferences.getBool(role.seenKey) ?? false;
+    } catch (error) {
+      debugPrint('Could not check the Quick Tour: $error');
+      return;
+    }
+    // The account or page may have changed while reading.
+    if (!mounted || _tourRole() != role || !_toursStarted.add(role) || seen) {
+      return;
+    }
+    await showQuickTour(context, role);
+  }
 
   @override
   void dispose() {
