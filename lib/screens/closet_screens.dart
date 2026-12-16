@@ -13,6 +13,7 @@ import '../theme.dart';
 import '../utils/network.dart';
 import '../widgets/fit_profile_editor.dart';
 import '../widgets/closet_widgets.dart';
+import '../widgets/quick_tour.dart';
 import '../widgets/skeletons.dart';
 import '../widgets/tryon_view.dart';
 import 'account_screens.dart';
@@ -1511,6 +1512,7 @@ class ProfileScreen extends StatelessWidget {
     final session = SessionScope.of(context);
     final isDesigner = session.profile?.isDesigner == true;
     final brand = session.brand;
+    final tourRole = TourRole.of(session);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 30),
       children: [
@@ -1594,11 +1596,21 @@ class ProfileScreen extends StatelessWidget {
             MaterialPageRoute<void>(builder: (_) => const FeedbackScreen()),
           ),
         ),
+        if (tourRole != null)
+          _ProfileOption(
+            icon: Icons.play_circle_outline_rounded,
+            title: 'Replay Tour',
+            subtitle: 'See the Quick Tour again',
+            onTap: () => showQuickTour(context, tourRole),
+          ),
         const SizedBox(height: 15),
         Text(
           isDesigner
               ? 'Application status updates appear in the notification icon.'
-              : 'Saved pieces and your Fitting List are kept for this session only.',
+              : session.isSignedIn
+              ? 'Saved pieces are kept in your account. Your Fitting List is '
+                    'kept for this session only.'
+              : 'Sign in to save pieces and build a Fitting List.',
           style: TextStyle(color: muted, fontSize: 11, height: 1.5),
         ),
       ],

@@ -2,14 +2,58 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:closetx/app.dart' show ClosetShell;
 import 'package:closetx/main.dart';
+import 'package:closetx/models/account.dart';
+import 'package:closetx/state/closet_store.dart';
+import 'package:closetx/state/session_store.dart';
 import 'package:closetx/supabase/supabase_config.dart';
+
+/// A signed-in account whose profile arrives when the test says so.
+class _FakeSession extends SessionStore {
+  bool signedIn = true;
+  bool loading = true;
+  UserProfile? account;
+
+  @override
+  bool get isSignedIn => signedIn;
+  @override
+  bool get isLoading => loading;
+  @override
+  UserProfile? get profile => account;
+  @override
+  bool get isShopper => account?.role == AccountRole.shopper;
+  @override
+  Future<void> ensureProfileLoaded() async {}
+
+  void update(void Function() change) {
+    change();
+    notifyListeners();
+  }
+}
+
+UserProfile _profile(AccountRole role, {String status = 'approved'}) =>
+    UserProfile(
+      id: 'u',
+      email: 'ana@example.com',
+      fullName: 'Ana',
+      role: role,
+      designerStatus: status,
+    );
+
+const _seenAll = {
+  'closetx.tour_seen_guest': true,
+  'closetx.tour_seen_shopper': true,
+  'closetx.tour_seen_designer': true,
+};
 
 void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     if (isSupabaseConfigured) await initializeSupabase();
   });
+  // The Quick Tour tests below clear this to see the tour.
+  setUp(() => SharedPreferences.setMockInitialValues(_seenAll));
 
   testWidgets('sign in offers email/password and Google', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
@@ -147,5 +191,214 @@ void main() {
     expect(selectedTab(tester), 2);
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('Your edit is waiting'), findsOneWidget);
+  });
+
+  group('Quick Tour', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    Future<bool?> seen(String role) async =>
+        (await SharedPreferences.getInstance()).getBool(
+          'closetx.tour_seen_$role',
+        );
+
+    Future<void> enterAsGuest(WidgetTester tester) async {
+      await tester.pumpWidget(const ClosetXApp());
+      await tester.ensureVisible(find.text('Continue browsing as a guest'));
+      await tester.tap(find.text('Continue browsing as a guest'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<_FakeSession> openShell(WidgetTester tester) async {
+      final session = _FakeSession();
+      final store = ClosetStore(garments: const []);
+      addTearDown(session.dispose);
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        SessionScope(
+          store: session,
+          child: ClosetStoreScope(
+            store: store,
+            child: const MaterialApp(home: ClosetShell()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return session;
+    }
+
+    testWidgets('a guest can go through it once and replay it', (tester) async {
+      await enterAsGuest(tester);
+      expect(find.text('Browse local designs'), findsOneWidget);
+      expect(find.text('Back').hitTestable(), findsNothing);
+
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.text('See it before you ask'), findsOneWidget);
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Browse local designs'), findsOneWidget);
+
+      for (var i = 0; i < 2; i++) {
+        await tester.fling(
+          find.byType(PageView).last,
+          const Offset(-300, 0),
+          1500,
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Talk to the designer'), findsOneWidget);
+      expect(find.text('Skip').hitTestable(), findsNothing);
+      expect(await seen('guest'), isNull);
+      await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(await seen('guest'), isTrue);
+      expect(await seen('shopper'), isNull);
+      expect(await seen('designer'), isNull);
+
+      await tester.tap(find.text('Profile'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Replay Tour'),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('Replay Tour'));
+      await tester.pumpAndSettle();
+      expect(find.text('Browse local designs'), findsOneWidget);
+    });
+
+    testWidgets('Skip asks first and only then counts as seen', (tester) async {
+      await enterAsGuest(tester);
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      expect(find.text('Skip Quick Tour?'), findsOneWidget);
+      expect(
+        find.text('You can replay it anytime from your Profile.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Keep Viewing'));
+      await tester.pumpAndSettle();
+      // Back on the same card, nothing saved.
+      expect(find.text('Skip Quick Tour?'), findsNothing);
+      expect(find.text('See it before you ask').hitTestable(), findsOneWidget);
+      expect(await seen('guest'), isNull);
+
+      // The phone's back button asks the same question.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Skip Quick Tour?'), findsOneWidget);
+      expect(await seen('guest'), isNull);
+      await tester.tap(find.text('Skip Tour'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(await seen('guest'), isTrue);
+      expect(await seen('shopper'), isNull);
+    });
+
+    testWidgets('a tour already seen does not open', (tester) async {
+      SharedPreferences.setMockInitialValues(_seenAll);
+      await enterAsGuest(tester);
+      expect(find.byType(Dialog), findsNothing);
+    });
+
+    testWidgets('a pending designer waits for the role, never the guest tour', (
+      tester,
+    ) async {
+      final session = await openShell(tester);
+      expect(find.byType(Dialog), findsNothing);
+
+      // A new Google designer is a shopper until the profile reloads.
+      session.update(() => session.account = _profile(AccountRole.shopper));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+
+      session.update(() {
+        session.account = _profile(AccountRole.designer, status: 'pending');
+        session.loading = false;
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Set up your brand'), findsOneWidget);
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Skip Tour'));
+      await tester.pumpAndSettle();
+      expect(await seen('designer'), isTrue);
+      expect(await seen('guest'), isNull);
+      expect(await seen('shopper'), isNull);
+    });
+
+    testWidgets('the shopper tour waits until the page above closes', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'closetx.tour_seen_guest': true});
+      final session = await openShell(tester);
+      session.update(() => session.signedIn = false);
+      await tester.pumpAndSettle();
+
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => const Text('Login page')),
+      );
+      await tester.pumpAndSettle();
+      session.update(() {
+        session.signedIn = true;
+        session.account = _profile(AccountRole.shopper);
+        session.loading = false;
+      });
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Try designs on'), findsOneWidget);
+    });
+
+    testWidgets('the Profile note tells shoppers what is kept', (tester) async {
+      SharedPreferences.setMockInitialValues(_seenAll);
+      final session = await openShell(tester);
+      session.update(() {
+        session.account = _profile(AccountRole.shopper);
+        session.loading = false;
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Profile'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text(
+          'Saved pieces are kept in your account. Your Fitting List is kept '
+          'for this session only.',
+        ),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+    });
+
+    testWidgets('it fits a small phone with large text', (tester) async {
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final session = await openShell(tester);
+      tester.takeException(); // Only the tour is checked here.
+      for (final role in AccountRole.values) {
+        session.update(() {
+          session.account = _profile(role);
+          session.loading = false;
+        });
+        await tester.pumpAndSettle();
+        expect(find.text('Next').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Got it'));
+        await tester.pumpAndSettle();
+      }
+    });
   });
 }

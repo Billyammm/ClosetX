@@ -124,12 +124,15 @@ void main() {
       'Fitting List',
       'Our local edit',
       'Share feedback',
+      'Replay Tour',
+      'Sign in to save pieces and build a Fitting List.',
     ]) {
       await tester.scrollUntilVisible(find.text(option), 100);
       expect(find.text(option), findsOneWidget);
     }
 
     await tester.scrollUntilVisible(find.text('guest123456'), -100);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Change guest name'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Mia');
