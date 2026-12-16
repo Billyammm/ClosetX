@@ -44,7 +44,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final query = _searchController.text.trim().toLowerCase();
     final garments = store.garments.where((garment) {
       final categoryMatches =
-          _category == 'All' || garment.category == _category;
+          _category == 'All' || garment.filterCategory == _category;
       final queryMatches =
           query.isEmpty ||
           garment.name.toLowerCase().contains(query) ||
@@ -97,7 +97,10 @@ class _SearchScreenState extends State<SearchScreen> {
               children: [
                 for (final category in [
                   'All',
-                  ...{for (final garment in store.garments) garment.category},
+                  ...{
+                    for (final garment in store.garments)
+                      garment.filterCategory,
+                  },
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: 8),

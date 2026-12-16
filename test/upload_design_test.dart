@@ -21,6 +21,8 @@ void main() {
       'crop_top',
       'dress',
       'dress_sleeveless',
+      'gown_slim',
+      'gown_flared',
     ]);
   });
 
@@ -120,7 +122,7 @@ void main() {
           ),
         );
     for (final model in availableGarmentModels) {
-      expect(garments, contains("'${model.template}'"));
+      expect(garments, contains("'${model.savedTemplate}'"));
     }
     final limits = RegExp(
       r'check \((?:front|back)_print_(\w+) between (\S+) and (\S+)\)',
@@ -392,6 +394,98 @@ void main() {
     expect(value('Sleeve'), isEmpty, reason: 'nothing stale comes back');
     expect(value('Chest'), '96.0');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a gown opens its model and locks its category', (tester) async {
+    tester.view.physicalSize = const Size(800, 3600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: UploadDesignScreen()));
+    await tester.pumpAndSettle();
+    String? query(String name) => Uri.parse(
+      tester.widget<TryOnView>(find.byType(TryOnView)).src,
+    ).queryParameters[name];
+    DropdownButtonFormField<String> category() => tester.widget(
+      find.ancestor(
+        of: find.text('Category'),
+        matching: find.byType(DropdownButtonFormField<String>),
+      ),
+    );
+    Future<void> pick(Finder menu, String name) async {
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+    }
+
+    final garment = find.byKey(const ValueKey('garment_model_menu'));
+    final tip = find.textContaining('not a photo of a person or mannequin');
+    expect(tip, findsNothing);
+
+    // The designer's own category comes back after a gown.
+    await pick(find.text('T-Shirts'), 'Skirts');
+    for (final (name, model, saved) in [
+      ('Slim Gown', 'gown_slim.glb', 'Slim Gowns'),
+      ('Flared Gown', 'gown_flared.glb', 'Flared Gowns'),
+    ]) {
+      await pick(garment, name);
+      expect(query('model'), model);
+      expect(query('patternMode'), 'all_over_pattern');
+      expect(category().initialValue, saved);
+      expect(category().onChanged, isNull);
+      expect(find.text('$name is women only.'), findsOneWidget);
+      expect(tip, findsOneWidget);
+      await tester.tap(find.text('Front and back graphics'));
+      await tester.pumpAndSettle();
+      expect(query('patternMode'), 'chest_graphic');
+      expect(find.text('Add Front'), findsOneWidget);
+      await tester.tap(find.text('Fabric pattern'));
+      await tester.pumpAndSettle();
+    }
+
+    await pick(
+      find.ancestor(
+        of: find.text('Load PH Size Preset'),
+        matching: find.byType(DropdownButton<String>),
+      ),
+      'Gowns',
+    );
+    final length = find.widgetWithText(TextField, 'Length · M (cm)');
+    expect(tester.widget<TextField>(length).controller!.text, '149.0');
+    expect(find.widgetWithText(TextField, 'Sleeve · M (cm)'), findsNothing);
+
+    for (final name in ['Dress', 'Sleeveless Dress']) {
+      await pick(garment, name);
+      expect(tip, findsOneWidget);
+      expect(category().initialValue, 'Skirts');
+      expect(category().onChanged, isNotNull);
+    }
+    await pick(garment, 'T-Shirt');
+    expect(tip, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a default category follows the garment in and out of a gown', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 3600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: UploadDesignScreen()));
+    await tester.pumpAndSettle();
+    for (final (name, category) in [
+      ('Sleeveless Dress', 'Dresses'),
+      ('Slim Gown', 'Slim Gowns'),
+      ('Flared Gown', 'Flared Gowns'),
+      ('Dress', 'Dresses'),
+      ('T-Shirt', 'T-Shirts'),
+    ]) {
+      await tester.tap(find.byKey(const ValueKey('garment_model_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+      expect(find.text(category), findsOneWidget, reason: name);
+    }
   });
 
   testWidgets('submit scrolls back to an off-screen field that is missing', (

@@ -9,8 +9,8 @@ const page = vm.createContext({
   URL, document: { addEventListener() {} }, window: { location: { href: 'http://localhost/dashboard.html' } },
 });
 vm.runInContext(source, page);
-const modelFor = (garment_template, gender_target) =>
-  new URL(page.design3dPreviewUrl({ garment_template, gender_target })).searchParams.get('model');
+const modelFor = (garment_template, gender_target, category) =>
+  new URL(page.design3dPreviewUrl({ garment_template, gender_target, category })).searchParams.get('model');
 
 test("every crop top opens the women's cut", () => {
   for (const gender of ['women', 'men', 'unisex', undefined]) {
@@ -23,6 +23,17 @@ test('both polos, the hoodie and the dresses open their own model', () => {
   for (const template of ['polo', 'button_down_polo', 'hoodie', 'dress', 'dress_sleeveless']) {
     assert.equal(modelFor(template), `${template}.glb`);
   }
+});
+
+test('gowns are sleeveless dresses told apart by their category', () => {
+  assert.equal(modelFor('dress_sleeveless', 'women', 'Slim Gowns'), 'gown_slim.glb');
+  assert.equal(modelFor('dress_sleeveless', 'women', 'Flared Gowns'), 'gown_flared.glb');
+  for (const category of ['Dresses', 'Skirts', undefined]) {
+    assert.equal(modelFor('dress_sleeveless', 'women', category), 'dress_sleeveless.glb');
+  }
+  assert.equal(modelFor('dress', 'women', 'Slim Gowns'), 'dress.glb');
+  // The design list has to ask for both columns.
+  assert.match(source, /price, category, shirt_color, garment_template,/);
 });
 
 test('a failed login shows the server message, not a technical one', async () => {

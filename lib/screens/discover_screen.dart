@@ -133,13 +133,14 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       'Crop Tops',
       'Blouses',
       'Dresses',
+      'Gowns',
       'Skirts',
       'Hoodies',
     ];
     const genders = ['All', 'Women', 'Men', 'Unisex'];
     final garments = allGarments.where((garment) {
       final categoryMatches =
-          _category == 'All' || garment.category == _category;
+          _category == 'All' || garment.filterCategory == _category;
       final genderMatches =
           _gender == 'All' || garment.genderTarget == _gender.toLowerCase();
       return categoryMatches && genderMatches;
@@ -335,7 +336,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               onRetry: _loadDesigns,
             ),
           )
-        else if (!isSupabaseConfigured || allGarments.isEmpty)
+        else if (allGarments.isEmpty)
           const SliverFillRemaining(
             hasScrollBody: false,
             child: EmptyState(
@@ -423,7 +424,7 @@ class _CommunityDesignsScreenState extends State<CommunityDesignsScreen> {
     final otherDesigns = store.garments.where((garment) {
       return garment.designerId != null &&
           garment.designerId != designerId &&
-          (_category == 'All' || garment.category == _category) &&
+          (_category == 'All' || garment.filterCategory == _category) &&
           (query.isEmpty ||
               garment.name.toLowerCase().contains(query) ||
               garment.designer.toLowerCase().contains(query));
@@ -435,7 +436,7 @@ class _CommunityDesignsScreenState extends State<CommunityDesignsScreen> {
                   garment.designerId != null &&
                   garment.designerId != designerId,
             )
-            .map((garment) => garment.category)
+            .map((garment) => garment.filterCategory)
             .toSet()
             .toList()
           ..sort();

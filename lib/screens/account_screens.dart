@@ -1662,6 +1662,12 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
   /// Women-only garments override the designer's pick without losing it.
   String get _effectiveGender => _womenOnly ? 'women' : _genderTarget;
 
+  /// The same for garments that are told apart by their category.
+  String get _effectiveCategory {
+    final model = garmentModelForTemplate(_garmentTemplate);
+    return model.categoryLocked ? model.defaultCategory : _category;
+  }
+
   bool get _canUseFabric =>
       garmentModelForTemplate(_garmentTemplate).fabricPattern;
 
@@ -1893,13 +1899,15 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
             name: title.isEmpty ? 'Your design' : title,
             designer: '',
             price: 0,
-            category: _category,
+            category: _effectiveCategory,
             imageUrl: '',
             color: paper,
             impact: '',
             description: '',
             shirtColorHex: _shirtColor,
-            garmentTemplate: _garmentTemplate,
+            garmentTemplate: garmentModelForTemplate(
+              _garmentTemplate,
+            ).savedTemplate,
             patternMode: _effectivePatternMode,
             frontImageUrl: frontUrl,
             backImageUrl: backUrl,
@@ -1971,7 +1979,10 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                 src: tryOnPageUrl(
                   mode: TryOnMode.viewer3d,
                   autoRotate: false,
-                  modelFileName: Garment.modelFileNameFor(_garmentTemplate),
+                  modelFileName: Garment.modelFileNameFor(
+                    garmentModelForTemplate(_garmentTemplate).savedTemplate,
+                    _effectiveCategory,
+                  ),
                   patternMode: _effectivePatternMode,
                   frontImageUrl: frontUrl,
                   backImageUrl: backUrl,
@@ -2084,6 +2095,17 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                       ),
                     ),
                   ),
+                  if (_canUseFabric) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Tip: use a base colour with a fabric swatch or front artwork, not a photo of a person or mannequin.',
+                      style: TextStyle(
+                        color: muted,
+                        fontSize: 12,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   const Text(
                     'Product photo',
@@ -2437,18 +2459,28 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
                     ),
                     const SizedBox(height: 14),
                     DropdownButtonFormField<String>(
-                      key: ValueKey('category-$_category'),
-                      initialValue: _category,
-                      decoration: const InputDecoration(labelText: 'Category'),
+                      key: ValueKey('category-$_effectiveCategory'),
+                      initialValue: _effectiveCategory,
+                      decoration: InputDecoration(
+                        labelText: 'Category',
+                        helperText: selectedModel.categoryLocked
+                            ? 'Set by ${selectedModel.label}.'
+                            : null,
+                      ),
                       items: [
-                        for (final category in _designCategories)
+                        for (final category
+                            in selectedModel.categoryLocked
+                                ? [selectedModel.defaultCategory]
+                                : _designCategories)
                           DropdownMenuItem(
                             value: category,
                             child: Text(category),
                           ),
                       ],
-                      onChanged: (value) =>
-                          setState(() => _category = value ?? _category),
+                      onChanged: selectedModel.categoryLocked
+                          ? null
+                          : (value) =>
+                                setState(() => _category = value ?? _category),
                     ),
                     const SizedBox(height: 14),
                     DropdownButtonFormField<String>(
@@ -2656,7 +2688,7 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
           title: _titleController.text.trim(),
           description: _descriptionController.text.trim(),
           price: int.parse(_priceController.text.trim()),
-          category: _category,
+          category: _effectiveCategory,
           shirtColorHex: _shirtColor,
           thumbnail: thumbnail,
           front: front,
@@ -2664,7 +2696,9 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
           frontPrintAdjustment: _previewFrontAdjustment,
           backPrintAdjustment: _previewBackAdjustment,
           genderTarget: _effectiveGender,
-          garmentTemplate: _garmentTemplate,
+          garmentTemplate: garmentModelForTemplate(
+            _garmentTemplate,
+          ).savedTemplate,
           patternMode: _effectivePatternMode,
           fitCut: _fitCut,
           impactTag: _impactTag,
@@ -2765,6 +2799,15 @@ class _SizeChartBuilderState extends State<_SizeChartBuilder> {
       'L': GarmentSizeSpec(chest: 102, waist: 86, hips: 110, length: 94),
       'XL': GarmentSizeSpec(chest: 108, waist: 92, hips: 116, length: 96),
       'XXL': GarmentSizeSpec(chest: 114, waist: 98, hips: 122, length: 98),
+    },
+    // Lengths follow the 3D gowns, from the collar to just above the floor.
+    'Gowns': {
+      'XS': GarmentSizeSpec(chest: 84, waist: 68, hips: 92, length: 147),
+      'S': GarmentSizeSpec(chest: 90, waist: 74, hips: 98, length: 148),
+      'M': GarmentSizeSpec(chest: 96, waist: 80, hips: 104, length: 149),
+      'L': GarmentSizeSpec(chest: 102, waist: 86, hips: 110, length: 150),
+      'XL': GarmentSizeSpec(chest: 108, waist: 92, hips: 116, length: 151),
+      'XXL': GarmentSizeSpec(chest: 114, waist: 98, hips: 122, length: 152),
     },
     'Skirts & Bottoms': {
       'XS': GarmentSizeSpec(waist: 68, hips: 92, length: 42),

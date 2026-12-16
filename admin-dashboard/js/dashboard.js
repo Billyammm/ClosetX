@@ -38,7 +38,10 @@ function safeImageSource(value) {
 }
 
 // Keep in step with Garment.modelFileNameFor in lib/models/garment.dart.
-function modelFileNameFor(template) {
+// Gowns are saved as sleeveless dresses, so their category tells them apart.
+function modelFileNameFor(template, category) {
+    if (template === 'dress_sleeveless' && category === 'Slim Gowns') return 'gown_slim.glb';
+    if (template === 'dress_sleeveless' && category === 'Flared Gowns') return 'gown_flared.glb';
     return {
         crop_top: 'crop_top_women.glb',
         polo: 'polo.glb',
@@ -53,7 +56,7 @@ function design3dPreviewUrl(design) {
     const previewUrl = new URL('tryon/index.html', window.location.href);
     previewUrl.searchParams.set('mode', '3d');
     previewUrl.searchParams.set('autoRotate', 'false');
-    previewUrl.searchParams.set('model', modelFileNameFor(design.garment_template));
+    previewUrl.searchParams.set('model', modelFileNameFor(design.garment_template, design.category));
     if (design.pattern_mode) previewUrl.searchParams.set('patternMode', design.pattern_mode);
     const frontImageUrl = safeImageSource(design.front_image_url);
     const backImageUrl = safeImageSource(design.back_image_url);

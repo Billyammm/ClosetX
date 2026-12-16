@@ -214,6 +214,33 @@ void main() {
     }
   });
 
+  test('gowns are sleeveless dresses told apart by their category', () {
+    for (final (template, category, model) in [
+      ('dress_sleeveless', 'Slim Gowns', 'gown_slim.glb'),
+      ('dress_sleeveless', 'Flared Gowns', 'gown_flared.glb'),
+      ('dress_sleeveless', 'Dresses', 'dress_sleeveless.glb'),
+      ('dress_sleeveless', 'Skirts', 'dress_sleeveless.glb'),
+      ('dress', 'Slim Gowns', 'dress.glb'),
+      ('tshirt', 'Flared Gowns', 'shirt.glb'),
+    ]) {
+      expect(
+        Garment.modelFileNameFor(template, category),
+        model,
+        reason: '$template $category',
+      );
+    }
+    for (final option in availableGarmentModels) {
+      expect(
+        Garment.modelFileNameFor(option.savedTemplate, option.defaultCategory),
+        switch (option.template) {
+          'tshirt' => 'shirt.glb',
+          'crop_top' => 'crop_top_women.glb',
+          final template => '$template.glb',
+        },
+      );
+    }
+  });
+
   test('the form and the page agree on the fabric repeat', () {
     final page = File('web/tryon/index.html').readAsStringSync();
     expect(page, contains('const FABRIC_TILE = ${fabricTileCm / 100};'));
@@ -222,7 +249,10 @@ void main() {
   test('every model the app can open is bundled and known to the page', () {
     final page = File('web/tryon/index.html').readAsStringSync();
     for (final option in availableGarmentModels) {
-      final model = Garment.modelFileNameFor(option.template);
+      final model = Garment.modelFileNameFor(
+        option.savedTemplate,
+        option.defaultCategory,
+      );
       expect(File('web/tryon/$model').existsSync(), isTrue, reason: model);
       expect(page, contains("'$model': {"), reason: model);
     }
