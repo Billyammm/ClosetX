@@ -1,8 +1,0 @@
-# Files graphify should skip: platform icons and generated build boilerplate
-android/app/src/main/res/
-ios/Runner/Assets.xcassets/
-macos/Runner/Assets.xcassets/
-web/icons/
-web/favicon.png
-CMakeLists.txt
-graphify-out/
