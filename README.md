@@ -8,9 +8,6 @@ T-shirt, polo, button-down polo, hoodie, women's crop top, women's dress (short-
 women's gown (slim or flared). A dress or gown can also be covered in one repeating fabric pattern. There is no
 checkout: the Fitting List is for saving and asking about designs.
 
-> **AI agents:** start with `AGENT-GUIDE.md` for a repo map, commands, and
-> guardrails. This README remains the authoritative setup/deploy reference.
-
 ## Run the app
 
 1. Install the Flutter SDK (releases are built with 3.47.9). Node.js is needed
