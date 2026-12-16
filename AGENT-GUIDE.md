@@ -13,7 +13,7 @@ Stack: Flutter 3.47.9 / Dart `^3.8.0`; Supabase (Auth, Postgres + RLS, Storage, 
 | Path | What it is | Read when |
 |---|---|---|
 | `README.md` | Authoritative setup, deploy, migration, accounts, try-on docs | Always first for anything operational |
-| `pubspec.yaml` | Dependencies; app version `1.2.1+21` | Always |
+| `pubspec.yaml` | Dependencies; app version `1.3.0+22` | Always |
 | `lib/main.dart`, `lib/app.dart` | Bootstrap, login → role setup → shell/nav | Navigation, startup, auth gates |
 | `lib/data/closetx_repository.dart` | All Supabase queries/writes; the data API | Any data/model change |
 | `lib/state/closet_store.dart`, `session_store.dart` | Catalog, Fitting List/cart, session/profile state | UI state changes |
