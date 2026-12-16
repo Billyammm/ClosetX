@@ -18,6 +18,9 @@
     background: rgba(38, 37, 31, 0.78); color: #fff; font-size: 13px; line-height: 1.35;
     text-align: center; pointer-events: none; transition: opacity .25s; }
   #status:empty { opacity: 0; }
+  /* Clears the S/M/L/XL buttons the app draws over this page; short 3D previews have none. */
+  body.camera #status { bottom: 84px; }
+  @media (min-height: 480px) { #status { bottom: 84px; } }
   #switch { position: fixed; right: 14px; top: 14px; display: none; border: 0; border-radius: 999px;
     padding: 9px 14px; font: 600 12px system-ui, sans-serif; background: rgba(255,255,255,.9);
     color: var(--ink); cursor: pointer; }
@@ -161,6 +164,13 @@ const GARMENTS = {
   },
 };
 const HEM_FOLLOW = 0.25; // share of a turn the hem catches up per tracked frame
+// Most a hem may trail the hips, in radians. From about 30 degrees the body shows through
+// the slim gown's hip; check_garment.py tests every model at 15.
+const HEM_MAX_LAG = 15 * Math.PI / 180;
+function followHem(current, target) {
+  current.slerp(target, activeGarment.hemFollow ?? HEM_FOLLOW);
+  return current.rotateTowards(target, Math.max(0, current.angleTo(target) - HEM_MAX_LAG));
+}
 const UNDERSIDE = 0.4; // brightness of the inside of a dress, next to its outside
 const FABRIC_TILE = 0.2; // metres across one swatch at 100% pattern size
 let activeGarment = GARMENTS['shirt.glb'];
@@ -1270,8 +1280,7 @@ function solve(screen, world, vis) {
     if (!e) continue;
     const target = hipsWorld.clone().multiply(e.restLocal);
     const current = tracking.hem[name] ?? target.clone();
-    current.slerp(target, activeGarment.hemFollow ?? HEM_FOLLOW);
-    tracking.hem[name] = current;
+    tracking.hem[name] = followHem(current, target);
     setWorldRotation(e, current);
   }
 
