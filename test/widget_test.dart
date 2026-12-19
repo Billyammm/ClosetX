@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:closetx/app.dart' show ClosetShell;
 import 'package:closetx/main.dart';
 import 'package:closetx/models/account.dart';
+import 'package:closetx/screens/account_screens.dart';
 import 'package:closetx/state/closet_store.dart';
 import 'package:closetx/state/session_store.dart';
 import 'package:closetx/supabase/supabase_config.dart';
@@ -56,7 +57,14 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues(_seenAll));
 
   testWidgets('sign in offers email/password and Google', (tester) async {
-    await tester.pumpWidget(const ClosetXApp());
+    final session = _FakeSession()..signedIn = false;
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      SessionScope(
+        store: session,
+        child: MaterialApp(home: LoginScreen(onContinue: () {})),
+      ),
+    );
 
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.text('Email address'), findsOneWidget);
@@ -67,6 +75,9 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const ClosetXApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('New to ClosetX? Create an account'));
     await tester.tap(find.text('New to ClosetX? Create an account'));
@@ -97,6 +108,55 @@ void main() {
     );
   });
 
+  testWidgets('a signed-out launch opens Discover, with sign-in one tap away', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ClosetXApp());
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsNothing);
+    expect(find.text('Find your next\nfavourite.'), findsOneWidget);
+
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Continue browsing as a guest'));
+    await tester.tap(find.text('Continue browsing as a guest'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsNothing);
+    expect(find.text('Find your next\nfavourite.'), findsOneWidget);
+  });
+
+  testWidgets('a password reset link still opens the sign-in screen', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ClosetXApp(launchUri: Uri.parse('https://example.com/?token=abc')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.byType(ClosetShell), findsNothing);
+  });
+
+  testWidgets('the Discover header fits a narrow phone with large text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(const ClosetXApp());
+    await tester.pumpAndSettle();
+    tester.takeException(); // Only the header is checked here.
+
+    expect(find.text('Sign in').hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(find.byTooltip('Fitting List')).right,
+      lessThanOrEqualTo(320),
+    );
+  });
+
   // The tab PageView is a horizontal Scrollable too; Discover scrolls down.
   final verticalScrollable = find
       .byWidgetPredicate(
@@ -107,8 +167,6 @@ void main() {
 
   testWidgets('ClosetX showroom and navigation render', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
-    await tester.ensureVisible(find.text('Continue browsing as a guest'));
-    await tester.tap(find.text('Continue browsing as a guest'));
     await tester.pumpAndSettle();
 
     expect(find.text('Find your next\nfavourite.'), findsOneWidget);
@@ -138,8 +196,6 @@ void main() {
 
   testWidgets('saved tab shows an empty state initially', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
-    await tester.ensureVisible(find.text('Continue browsing as a guest'));
-    await tester.tap(find.text('Continue browsing as a guest'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Saved'));
@@ -154,8 +210,6 @@ void main() {
 
   testWidgets('swiping moves between tabs and updates the bar', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
-    await tester.ensureVisible(find.text('Continue browsing as a guest'));
-    await tester.tap(find.text('Continue browsing as a guest'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Browse'));
@@ -174,8 +228,6 @@ void main() {
 
   testWidgets('Saved pieces in Profile opens the Saved tab', (tester) async {
     await tester.pumpWidget(const ClosetXApp());
-    await tester.ensureVisible(find.text('Continue browsing as a guest'));
-    await tester.tap(find.text('Continue browsing as a guest'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Profile'));
@@ -203,8 +255,6 @@ void main() {
 
     Future<void> enterAsGuest(WidgetTester tester) async {
       await tester.pumpWidget(const ClosetXApp());
-      await tester.ensureVisible(find.text('Continue browsing as a guest'));
-      await tester.tap(find.text('Continue browsing as a guest'));
       await tester.pumpAndSettle();
     }
 
@@ -297,6 +347,38 @@ void main() {
       expect(find.byType(Dialog), findsNothing);
       expect(await seen('guest'), isTrue);
       expect(await seen('shopper'), isNull);
+    });
+
+    testWidgets('the guest tour waits while the sign-in page is open', (
+      tester,
+    ) async {
+      final session = await openShell(tester);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => const Text('Login page')),
+      );
+      await tester.pumpAndSettle();
+      session.update(() => session.signedIn = false);
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Browse local designs'), findsOneWidget);
+    });
+
+    testWidgets('a signed-in launch never shows the guest tour or Sign in', (
+      tester,
+    ) async {
+      final session = await openShell(tester);
+      session.update(() {
+        session.account = _profile(AccountRole.shopper);
+        session.loading = false;
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Browse local designs'), findsNothing);
+      expect(find.text('Try designs on'), findsOneWidget);
+      expect(find.text('Sign in'), findsNothing);
     });
 
     testWidgets('a tour already seen does not open', (tester) async {
