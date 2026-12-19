@@ -130,6 +130,32 @@ void main() {
     expect(viewer.backAdjustment, adjustedGarment.backPrintAdjustment);
   });
 
+  testWidgets('try-on opens at the given size, within S to XL', (tester) async {
+    for (final mode in TryOnMode.values) {
+      for (final (given, opened) in [
+        ('XS', 'S'),
+        ('S', 'S'),
+        ('M', 'M'),
+        ('L', 'L'),
+        ('XL', 'XL'),
+        ('XXL', 'XL'),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TryOnScreen(
+              key: UniqueKey(),
+              garment: garment,
+              initialMode: mode,
+              initialSize: given,
+            ),
+          ),
+        );
+        final viewer = tester.widget<TryOnView>(find.byType(TryOnView));
+        expect(viewer.size, opened, reason: '$given $mode');
+      }
+    }
+  });
+
   test('live preview update serializes fit and shirt colour changes', () {
     final script = tryOnDesignMessage(
       source: Uri.parse(

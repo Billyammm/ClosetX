@@ -161,9 +161,14 @@ class _SearchScreenState extends State<SearchScreen> {
 }
 
 class ProductDetailScreen extends StatefulWidget {
-  const ProductDetailScreen({required this.garment, super.key});
+  const ProductDetailScreen({
+    required this.garment,
+    this.sizingService,
+    super.key,
+  });
 
   final Garment garment;
+  final SizingService? sizingService;
 
   @override
   State<ProductDetailScreen> createState() => _ProductDetailScreenState();
@@ -171,13 +176,14 @@ class ProductDetailScreen extends StatefulWidget {
 
 class _ProductDetailScreenState extends State<ProductDetailScreen> {
   int _quantity = 1;
-  String _selectedSize = 'M';
+  String? _pickedSize; // only what the shopper tapped
   bool _useInches = false;
   String? _fitProfileUserId;
   FitProfile? _fitProfile;
   bool _fitProfileLoaded = false;
+  bool _fitProfileSaved = false; // a load still running is now out of date
   final _repository = ClosetXRepository();
-  final _sizingService = SizingService();
+  late final _sizingService = widget.sizingService ?? SizingService();
   List<DesignReview> _reviews = const [];
   bool _reviewsLoading = false;
   Object? _reviewsError;
@@ -206,9 +212,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       final profile = await _sizingService.loadFitProfile(
         userId: _fitProfileUserId,
       );
-      if (mounted) setState(() => _fitProfile = profile);
+      if (mounted && !_fitProfileSaved) setState(() => _fitProfile = profile);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || _fitProfileSaved) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(friendlyNetworkError(error)),
@@ -223,6 +229,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     sizeChart: widget.garment.sizeChart,
   );
 
+  String get _selectedSize => _pickedSize ?? _sizeRecommendation?.size ?? 'M';
+
   Future<void> _editFitProfile() async {
     final profile = await showModalBottomSheet<FitProfile>(
       context: context,
@@ -236,6 +244,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     try {
       await _sizingService.saveFitProfile(profile, userId: _fitProfileUserId);
       _unsavedFitProfile = null;
+      _fitProfileSaved = true;
       if (mounted) setState(() => _fitProfile = profile);
     } catch (error) {
       if (mounted) _showError(error);
@@ -346,7 +355,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   void _openTryOn(Garment garment, TryOnMode mode) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => TryOnScreen(garment: garment, initialMode: mode),
+        builder: (_) => TryOnScreen(
+          garment: garment,
+          initialMode: mode,
+          initialSize: _selectedSize,
+        ),
       ),
     );
   }
@@ -642,8 +655,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     selectedSize: _selectedSize,
                     useInches: _useInches,
                     recommendation: _sizeRecommendation,
-                    onSizeChanged: (size) =>
-                        setState(() => _selectedSize = size),
+                    onSizeChanged: (size) => setState(() => _pickedSize = size),
                     onUnitChanged: (useInches) =>
                         setState(() => _useInches = useInches),
                     onEditFitProfile: _editFitProfile,
@@ -880,7 +892,7 @@ class _SizeGuideCard extends StatelessWidget {
                   'Recommended: Size ${recommendation!.size} · '
                   '${recommendation!.fitMatchPercent}% Fit Match',
             )
-          else
+          else if (sizeChart.isNotEmpty)
             const Text(
               'Set your fit profile for a personalized size recommendation.',
               style: TextStyle(color: muted, fontSize: 12),
@@ -910,7 +922,7 @@ class _SizeGuideCard extends StatelessWidget {
           const SizedBox(height: 10),
           if (sizeChart.isEmpty)
             const Text(
-              'The designer has not added garment measurements yet.',
+              'No size chart provided by the designer.',
               style: TextStyle(color: muted, fontSize: 12),
             )
           else
