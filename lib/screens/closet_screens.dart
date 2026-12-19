@@ -161,9 +161,14 @@ class _SearchScreenState extends State<SearchScreen> {
 }
 
 class ProductDetailScreen extends StatefulWidget {
-  const ProductDetailScreen({required this.garment, super.key});
+  const ProductDetailScreen({
+    required this.garment,
+    this.sizingService,
+    super.key,
+  });
 
   final Garment garment;
+  final SizingService? sizingService;
 
   @override
   State<ProductDetailScreen> createState() => _ProductDetailScreenState();
@@ -176,8 +181,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   String? _fitProfileUserId;
   FitProfile? _fitProfile;
   bool _fitProfileLoaded = false;
+  bool _fitProfileSaved = false; // a load still running is now out of date
   final _repository = ClosetXRepository();
-  final _sizingService = SizingService();
+  late final _sizingService = widget.sizingService ?? SizingService();
   List<DesignReview> _reviews = const [];
   bool _reviewsLoading = false;
   Object? _reviewsError;
@@ -206,9 +212,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       final profile = await _sizingService.loadFitProfile(
         userId: _fitProfileUserId,
       );
-      if (mounted) setState(() => _fitProfile = profile);
+      if (mounted && !_fitProfileSaved) setState(() => _fitProfile = profile);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || _fitProfileSaved) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(friendlyNetworkError(error)),
@@ -238,6 +244,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     try {
       await _sizingService.saveFitProfile(profile, userId: _fitProfileUserId);
       _unsavedFitProfile = null;
+      _fitProfileSaved = true;
       if (mounted) setState(() => _fitProfile = profile);
     } catch (error) {
       if (mounted) _showError(error);
@@ -648,7 +655,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     selectedSize: _selectedSize,
                     useInches: _useInches,
                     recommendation: _sizeRecommendation,
-                    hasFitProfile: _fitProfile != null,
                     onSizeChanged: (size) => setState(() => _pickedSize = size),
                     onUnitChanged: (useInches) =>
                         setState(() => _useInches = useInches),
@@ -841,7 +847,6 @@ class _SizeGuideCard extends StatelessWidget {
     required this.selectedSize,
     required this.useInches,
     required this.recommendation,
-    required this.hasFitProfile,
     required this.onSizeChanged,
     required this.onUnitChanged,
     required this.onEditFitProfile,
@@ -852,7 +857,6 @@ class _SizeGuideCard extends StatelessWidget {
   final String selectedSize;
   final bool useInches;
   final SizeRecommendation? recommendation;
-  final bool hasFitProfile;
   final ValueChanged<String> onSizeChanged;
   final ValueChanged<bool> onUnitChanged;
   final VoidCallback onEditFitProfile;
@@ -888,7 +892,7 @@ class _SizeGuideCard extends StatelessWidget {
                   'Recommended: Size ${recommendation!.size} · '
                   '${recommendation!.fitMatchPercent}% Fit Match',
             )
-          else if (!hasFitProfile || sizeChart.isNotEmpty)
+          else if (sizeChart.isNotEmpty)
             const Text(
               'Set your fit profile for a personalized size recommendation.',
               style: TextStyle(color: muted, fontSize: 12),

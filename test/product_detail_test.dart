@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:closetx/models/account.dart';
 import 'package:closetx/models/garment.dart';
 import 'package:closetx/screens/closet_screens.dart';
@@ -33,6 +35,14 @@ class _MockSessionStore extends SessionStore {
 
   @override
   Future<void> ensureProfileLoaded() async {}
+}
+
+/// Keeps the first load waiting until [load] completes.
+class _SlowSizingService extends SizingService {
+  final load = Completer<FitProfile?>();
+
+  @override
+  Future<FitProfile?> loadFitProfile({String? userId}) => load.future;
 }
 
 void main() {
@@ -130,6 +140,7 @@ void main() {
       WidgetTester tester, {
       double? chest,
       Map<String, GarmentSizeSpec> sizeChart = chart,
+      SizingService? sizingService,
     }) async {
       tester.view.physicalSize = const Size(800, 4000);
       tester.view.devicePixelRatio = 1;
@@ -144,6 +155,7 @@ void main() {
             store: store,
             child: MaterialApp(
               home: ProductDetailScreen(
+                sizingService: sizingService,
                 garment: Garment(
                   id: 'sized',
                   name: 'Sized garment',
@@ -225,17 +237,42 @@ void main() {
       });
     }
 
-    testWidgets('a missing size chart is not blamed on the shopper', (
-      tester,
-    ) async {
-      await open(tester, chest: 104, sizeChart: const {});
-      expect(
-        find.text('No size chart provided by the designer.'),
-        findsOneWidget,
+    for (final fails in [false, true]) {
+      testWidgets(
+        'a late load ${fails ? 'error' : 'result'} is ignored after a save',
+        (tester) async {
+          final service = _SlowSizingService();
+          await open(tester, sizingService: service);
+          await tester.tap(find.text('Set My Fit Profile'));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextFormField).first, '104');
+          await tester.tap(find.text('Save fit profile'));
+          await tester.pumpAndSettle();
+          expect(selected(tester), 'L');
+
+          fails
+              ? service.load.completeError(Exception('offline'))
+              : service.load.complete(const FitProfile(chestCm: 94)); // M
+          await tester.pumpAndSettle();
+          expect(selected(tester), 'L');
+          expect(find.byType(SnackBar), findsNothing);
+        },
       );
-      expect(find.textContaining('Set your fit profile'), findsNothing);
-      expect(selected(tester), 'M');
-    });
+    }
+
+    for (final chest in [null, 104.0]) {
+      testWidgets('only the missing size chart is mentioned, chest $chest', (
+        tester,
+      ) async {
+        await open(tester, chest: chest, sizeChart: const {});
+        expect(
+          find.text('No size chart provided by the designer.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Set your fit profile'), findsNothing);
+        expect(selected(tester), 'M');
+      });
+    }
   });
 
   testWidgets('fitting-list snackbar opens the Fitting List', (tester) async {
