@@ -12,7 +12,10 @@ import 'theme.dart';
 import 'widgets/quick_tour.dart';
 
 class ClosetXApp extends StatefulWidget {
-  const ClosetXApp({super.key});
+  const ClosetXApp({@visibleForTesting this.launchUri, super.key});
+
+  /// Replaces [Uri.base] in tests.
+  final Uri? launchUri;
 
   @override
   State<ClosetXApp> createState() => _ClosetXAppState();
@@ -22,9 +25,10 @@ class _ClosetXAppState extends State<ClosetXApp> {
   late final ClosetStore _store = ClosetStore(garments: const []);
   late final SessionStore _session = SessionStore();
 
-  /// Past the first sign-in screen (as a guest or signed in), so signing out
-  /// keeps the app open as a guest, as before.
-  bool _browsing = false;
+  /// Everyone starts on Discover, as a guest when signed out. Only a password
+  /// reset link opens the sign-in screen first, since the form is there.
+  late bool _browsing = !(widget.launchUri ?? Uri.base).queryParameters
+      .containsKey('token');
 
   @override
   void dispose() {

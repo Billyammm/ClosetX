@@ -169,8 +169,36 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
             child: Row(
               children: [
-                const ClosetLogo(),
-                const Spacer(),
+                // Shrinks on narrow phones with large text.
+                const Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: ClosetLogo(),
+                    ),
+                  ),
+                ),
+                if (!SessionScope.of(context).isSignedIn)
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (routeContext) => LoginScreen(
+                          onContinue: () => Navigator.of(routeContext).pop(),
+                        ),
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: ink,
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: const Text('Sign in'),
+                  ),
                 IconButton(
                   tooltip: 'Search',
                   onPressed: () => Navigator.of(context).push(
