@@ -9,6 +9,7 @@ class TryOnScreen extends StatefulWidget {
   const TryOnScreen({
     required this.garment,
     this.initialMode = TryOnMode.viewer3d,
+    this.initialSize = 'M',
     this.frontArtwork,
     this.backArtwork,
     super.key,
@@ -16,6 +17,9 @@ class TryOnScreen extends StatefulWidget {
 
   final Garment garment;
   final TryOnMode initialMode;
+
+  /// Try-on has S to XL only, so XS opens as S and XXL as XL.
+  final String initialSize;
 
   /// Artwork that is not uploaded yet. The Android view serves it to the page.
   final DesignImage? frontArtwork;
@@ -27,7 +31,11 @@ class TryOnScreen extends StatefulWidget {
 
 class _TryOnScreenState extends State<TryOnScreen> {
   late TryOnMode _mode = widget.initialMode;
-  String _selectedSize = 'M';
+  late String _selectedSize = switch (widget.initialSize) {
+    'XS' => 'S',
+    'XXL' => 'XL',
+    final size => size,
+  };
 
   @override
   Widget build(BuildContext context) {

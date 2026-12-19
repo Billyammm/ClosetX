@@ -171,7 +171,7 @@ class ProductDetailScreen extends StatefulWidget {
 
 class _ProductDetailScreenState extends State<ProductDetailScreen> {
   int _quantity = 1;
-  String _selectedSize = 'M';
+  String? _pickedSize; // only what the shopper tapped
   bool _useInches = false;
   String? _fitProfileUserId;
   FitProfile? _fitProfile;
@@ -222,6 +222,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     profile: _fitProfile,
     sizeChart: widget.garment.sizeChart,
   );
+
+  String get _selectedSize => _pickedSize ?? _sizeRecommendation?.size ?? 'M';
 
   Future<void> _editFitProfile() async {
     final profile = await showModalBottomSheet<FitProfile>(
@@ -346,7 +348,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   void _openTryOn(Garment garment, TryOnMode mode) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => TryOnScreen(garment: garment, initialMode: mode),
+        builder: (_) => TryOnScreen(
+          garment: garment,
+          initialMode: mode,
+          initialSize: _selectedSize,
+        ),
       ),
     );
   }
@@ -642,8 +648,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     selectedSize: _selectedSize,
                     useInches: _useInches,
                     recommendation: _sizeRecommendation,
-                    onSizeChanged: (size) =>
-                        setState(() => _selectedSize = size),
+                    hasFitProfile: _fitProfile != null,
+                    onSizeChanged: (size) => setState(() => _pickedSize = size),
                     onUnitChanged: (useInches) =>
                         setState(() => _useInches = useInches),
                     onEditFitProfile: _editFitProfile,
@@ -835,6 +841,7 @@ class _SizeGuideCard extends StatelessWidget {
     required this.selectedSize,
     required this.useInches,
     required this.recommendation,
+    required this.hasFitProfile,
     required this.onSizeChanged,
     required this.onUnitChanged,
     required this.onEditFitProfile,
@@ -845,6 +852,7 @@ class _SizeGuideCard extends StatelessWidget {
   final String selectedSize;
   final bool useInches;
   final SizeRecommendation? recommendation;
+  final bool hasFitProfile;
   final ValueChanged<String> onSizeChanged;
   final ValueChanged<bool> onUnitChanged;
   final VoidCallback onEditFitProfile;
@@ -880,7 +888,7 @@ class _SizeGuideCard extends StatelessWidget {
                   'Recommended: Size ${recommendation!.size} · '
                   '${recommendation!.fitMatchPercent}% Fit Match',
             )
-          else
+          else if (!hasFitProfile || sizeChart.isNotEmpty)
             const Text(
               'Set your fit profile for a personalized size recommendation.',
               style: TextStyle(color: muted, fontSize: 12),
@@ -910,7 +918,7 @@ class _SizeGuideCard extends StatelessWidget {
           const SizedBox(height: 10),
           if (sizeChart.isEmpty)
             const Text(
-              'The designer has not added garment measurements yet.',
+              'No size chart provided by the designer.',
               style: TextStyle(color: muted, fontSize: 12),
             )
           else
