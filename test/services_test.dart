@@ -3,6 +3,7 @@ import 'package:closetx/models/garment.dart';
 import 'package:closetx/services/app_update_service.dart';
 import 'package:closetx/services/sizing_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -112,6 +113,21 @@ void main() {
       // A short or odd installed version counts missing parts as 0.
       expect(AppUpdateService.isNewer('1.1.0', '1.1'), isFalse);
       expect(AppUpdateService.isNewer('1.1.1', '1.1'), isTrue);
+    });
+
+    test('an update notice only applies to an older install', () async {
+      PackageInfo.setMockInitialValues(
+        appName: 'ClosetX',
+        packageName: 'com.example.closetx',
+        version: '1.3.3',
+        buildNumber: '32',
+        buildSignature: '',
+      );
+      expect(await AppUpdateService.noticeApplies('1.3.4'), isTrue);
+      expect(await AppUpdateService.noticeApplies('1.3.3'), isFalse);
+      expect(await AppUpdateService.noticeApplies('1.3.2'), isFalse);
+      expect(await AppUpdateService.noticeApplies(null), isFalse);
+      expect(await AppUpdateService.noticeApplies('junk'), isFalse);
     });
   });
 }
