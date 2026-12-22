@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/account.dart';
 import '../models/garment.dart';
+import '../services/app_update_service.dart';
 import '../supabase/supabase_config.dart';
 import '../utils/network.dart';
 
@@ -452,7 +453,16 @@ class ClosetXRepository {
           .eq('designer_id', designerId)
           .order('created_at', ascending: false),
     );
-    return rows.map(DesignerNotification.fromRow).toList(growable: false);
+    final notifications = rows.map(DesignerNotification.fromRow).toList();
+    // Only ask the platform for its version when there is an update notice.
+    if (notifications.any((n) => n.isAppUpdate)) {
+      final stale = <DesignerNotification>{};
+      for (final n in notifications.where((n) => n.isAppUpdate)) {
+        if (!await AppUpdateService.noticeApplies(n.appVersion)) stale.add(n);
+      }
+      notifications.removeWhere(stale.contains);
+    }
+    return notifications;
   }
 
   Future<void> markDesignerNotificationRead(String notificationId) async {

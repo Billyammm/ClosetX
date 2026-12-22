@@ -103,6 +103,37 @@ class AppUpdateService {
   static Future<String?> latestNewerVersion() async =>
       (await _newerRelease())?.version;
 
+  /// Whether a feed `app_update` notice for [version] still applies here.
+  /// The feed is per account, not per device: a notice stored by an old
+  /// phone must not show on web (always current) or after updating.
+  static Future<bool> noticeApplies(String? version) async {
+    if (kIsWeb || version == null || versionFromTag(version) == null) {
+      return false;
+    }
+    final installed = await (_installedVersion ??= _readInstalledVersion());
+    return installed != null && isNewer(version, installed);
+  }
+
+  static Future<String?>? _installedVersion;
+
+  /// Null when the platform cannot say, so a stuck or failed lookup hides
+  /// the notice instead of blocking the whole feed.
+  static Future<String?> _readInstalledVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform().timeout(
+        const Duration(seconds: 3),
+      );
+      return info.version;
+    } catch (error) {
+      debugPrint('Could not read the installed version: $error');
+      _installedVersion = null; // try again on the next load
+      return null;
+    }
+  }
+
+  @visibleForTesting
+  static void resetInstalledVersion() => _installedVersion = null;
+
   /// Opens the newest APK, or the releases page if it cannot be found.
   static Future<void> openUpdate() async {
     final url =

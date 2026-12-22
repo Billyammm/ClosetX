@@ -649,14 +649,18 @@ class _NotificationsButtonState extends State<NotificationsButton> {
     );
   }
 
+  int _loadGeneration = 0;
+
   Future<void> _loadNotifications() async {
     final designerId = SessionScope.of(context).userId;
     if (designerId == null) return;
+    final generation = ++_loadGeneration;
     try {
       final notifications = await _repository.loadDesignerNotifications(
         designerId,
       );
-      if (!mounted) return;
+      // A newer load started meanwhile; its snapshot is the current one.
+      if (!mounted || generation != _loadGeneration) return;
       setState(() => _notifications = notifications);
     } catch (error) {
       if (!mounted) return;
