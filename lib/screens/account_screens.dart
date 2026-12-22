@@ -51,6 +51,9 @@ String _friendlyError(Object error) {
   if (error is PostgrestException && error.code == '23505') {
     return 'That brand name is already taken.';
   }
+  if (error is PostgrestException && error.code == '42501') {
+    return 'Your account is not allowed to do this yet.';
+  }
   return friendlyNetworkError(error);
 }
 
@@ -1214,8 +1217,24 @@ class _DesignerStudioScreenState extends State<DesignerStudioScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final brand = SessionScope.of(context).brand;
+    final session = SessionScope.of(context);
+    final brand = session.brand;
     final designs = _designs;
+
+    // RLS only lets approved designers create a brand or upload, so don't offer it before then.
+    if (session.profile?.isApprovedDesigner != true) {
+      final rejected = session.profile?.designerStatus == 'rejected';
+      return Scaffold(
+        appBar: AppBar(title: const Text('Your studio')),
+        body: EmptyState(
+          icon: rejected ? Icons.block_outlined : Icons.hourglass_top_rounded,
+          title: rejected ? 'Application not approved' : 'Application pending review',
+          message: rejected
+              ? 'Your designer application was not approved, so you cannot create a brand or upload designs.'
+              : 'You can create your brand and upload designs once an admin approves your designer application.',
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -1710,6 +1729,8 @@ class _UploadDesignScreenState extends State<UploadDesignScreen> {
 
   void _setShirtColor(String value) {
     var normalized = value.trim().toUpperCase();
+    // The field shows a "#" icon, so people type only the six digits.
+    if (!normalized.startsWith('#')) normalized = '#$normalized';
     // The 3D page reads #F2F2F2 as "no colour chosen" and would take the
     // graphic's colour instead.
     if (normalized == '#F2F2F2') normalized = '#F3F3F3';
