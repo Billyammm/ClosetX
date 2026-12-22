@@ -116,6 +116,7 @@ void main() {
     });
 
     test('an update notice only applies to an older install', () async {
+      AppUpdateService.resetInstalledVersion();
       PackageInfo.setMockInitialValues(
         appName: 'ClosetX',
         packageName: 'com.example.closetx',
